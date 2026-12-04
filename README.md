@@ -15,7 +15,7 @@ Tiny Android app (Java, zero dependencies) that sets a new wallpaper every day a
 Every push runs the **Build Daily Wall APK** GitHub Action. It builds the APK, tests it on an
 Android emulator and publishes it as a release. The latest APK is always at:
 
-https://github.com/barhab8/daily-wall/releases/latest/download/DailyWall.apk
+https://github.com/barhab8/Daily-Wallpaper/releases/latest/download/DailyWall.apk
 
 Open that link on the phone and install it (allow "Install unknown apps" for your browser).
 Each build is signed with a new debug key, so uninstall the old version before installing a new one.
