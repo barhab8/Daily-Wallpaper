@@ -24,10 +24,18 @@ Android emulator and publishes it as a release. The latest APK is always at:
 https://github.com/barhab8/Daily-Wallpaper/releases/latest/download/DailyWall.apk
 
 Open that link on the phone and install it (allow "Install unknown apps" for your browser).
-Each build is signed with a new debug key, so uninstall the old version before installing a new one.
+New versions install as an update over the old one: every release is signed with the same key.
 
 If the release step fails with a permissions error: repo **Settings → Actions → General →
 Workflow permissions → Read and write permissions**, then re-run the workflow.
+
+## Signing
+
+Releases are signed with the permanent Daily Wall key, kept in two repository secrets
+(Settings → Secrets and variables → Actions): `DAILYWALL_KEYSTORE` (the PKCS12 keystore, base64)
+and `DAILYWALL_KEY_PASSWORD`. The build checks the result against the certificate fingerprint in
+`ci/signing-cert-sha256.txt` and stops if they do not match. Keep a private backup of the key: an
+APK signed with any other key cannot update an installed Daily Wall.
 
 ## Build locally
 
@@ -37,7 +45,7 @@ Requires JDK 17 and the Android SDK (`ANDROID_HOME` or `local.properties` with `
 ./gradlew assembleRelease
 ```
 
-Output: `app/build/outputs/apk/release/app-release.apk`. It is signed with the debug key, which is fine for personal side-loading but not for Google Play.
+Output: `app/build/outputs/apk/release/app-release.apk`. Without the signing secrets it is signed with the debug key, so it cannot update a Daily Wall installed from the releases.
 
 ## Notes
 

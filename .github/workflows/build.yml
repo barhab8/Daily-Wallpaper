@@ -18,8 +18,30 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Load the signing key
+        env:
+          KEYSTORE: ${{ secrets.DAILYWALL_KEYSTORE }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::error::Repository secret DAILYWALL_KEYSTORE is missing (see README, Signing)."
+            exit 1
+          fi
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/dailywall.p12"
+          echo "DAILYWALL_KEYSTORE_FILE=$RUNNER_TEMP/dailywall.p12" >> "$GITHUB_ENV"
+
       - name: Build release APK
+        env:
+          DAILYWALL_KEY_PASSWORD: ${{ secrets.DAILYWALL_KEY_PASSWORD }}
         run: ./gradlew --no-daemon assembleRelease
+
+      - name: Check the APK is signed with the Daily Wall key
+        run: |
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
+          got=$("$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk \
+            | grep -m1 'certificate SHA-256 digest' | awk '{print $NF}')
+          echo "signed with: $got"
+          [ "$got" = "$(cat ci/signing-cert-sha256.txt)" ] || { echo "::error::APK is not signed with the Daily Wall key"; exit 1; }
+
       - name: APK size
         run: ls -l app/build/outputs/apk/release/
 
