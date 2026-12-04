@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Daily Wall</string>
+    <string name="intro">A new picture every day. Nature mode uses the Bing image of the day; Mixed mode uses the Wikimedia Commons picture of the day. The text here explains what is in the picture.</string>
+    <string name="image_desc">Picture of the day</string>
+    <string name="learn_more">Learn more about this picture</string>
+    <string name="source_nature">Source: Nature</string>
+    <string name="source_mixed">Source: Mixed</string>
+    <string name="target_both">Home + lock</string>
+    <string name="target_home">Home only</string>
+    <string name="target_lock">Lock only</string>
+    <string name="daily">Change wallpaper automatically every day</string>
+    <string name="apply">Set as wallpaper</string>
+    <string name="loading">Loading today\'s picture…</string>
+    <string name="applying">Setting wallpaper…</string>
+    <string name="applied">Wallpaper set</string>
+    <string name="status_today">Picture of %1$s</string>
+    <string name="error_load">Could not load today\'s picture. Tap here to retry.</string>
+    <string name="error_apply">Could not set the wallpaper. Check your connection and try again.</string>
+</resources>
