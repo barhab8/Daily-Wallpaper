@@ -66,9 +66,10 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
                 android:contentDescription="@string/daily"
-                android:thumbTint="@color/switch_thumb"
-                android:trackTint="@color/switch_track"
-                android:trackTintMode="src_in" />
+                android:background="@null"
+                android:switchMinWidth="52dp"
+                android:thumb="@drawable/switch_thumb"
+                android:track="@drawable/switch_track" />
         </LinearLayout>
 
         <TextView
