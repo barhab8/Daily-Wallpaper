@@ -1,4 +1,8 @@
-"""Tiny uiautomator helper: `ui.py text <view-id>` prints a view's text, `ui.py tap <view-id>` taps it."""
+"""Tiny uiautomator helper.
+
+`ui.py text <view-id>` prints a view's text, `ui.py tap <view-id>` taps it,
+`ui.py taptext <text>` taps the first view whose text starts with <text>.
+"""
 import re
 import subprocess
 import sys
@@ -12,13 +16,16 @@ def adb(*args):
 
 
 def main():
-    arg = sys.argv[2]
-    cmd, view = sys.argv[1], arg if ":" in arg else f"{PKG}:id/{arg}"
+    cmd, arg = sys.argv[1], sys.argv[2]
+    view = arg if ":" in arg else f"{PKG}:id/{arg}"
     if adb("uiautomator", "dump", "/sdcard/ui.xml").returncode != 0:
         sys.exit(2)
     root = ET.fromstring(adb("cat", "/sdcard/ui.xml").stdout)
     for node in root.iter("node"):
-        if node.get("resource-id") != view:
+        if cmd == "taptext":
+            if not node.get("text", "").startswith(arg):
+                continue
+        elif node.get("resource-id") != view:
             continue
         if cmd == "text":
             print(node.get("text", ""))

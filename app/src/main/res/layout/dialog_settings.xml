@@ -13,31 +13,6 @@
 
         <TextView
             style="@style/SettingsHeader"
-            android:text="@string/settings_source" />
-
-        <RadioGroup
-            android:id="@+id/source_group"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content">
-
-            <RadioButton
-                android:id="@+id/src_nature"
-                style="@style/SettingsOption"
-                android:text="@string/source_nature" />
-
-            <RadioButton
-                android:id="@+id/src_spotlight"
-                style="@style/SettingsOption"
-                android:text="@string/source_spotlight" />
-
-            <RadioButton
-                android:id="@+id/src_mixed"
-                style="@style/SettingsOption"
-                android:text="@string/source_mixed" />
-        </RadioGroup>
-
-        <TextView
-            style="@style/SettingsHeader"
             android:text="@string/settings_target" />
 
         <RadioGroup

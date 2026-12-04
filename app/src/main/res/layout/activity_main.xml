@@ -20,7 +20,7 @@
         android:layout_gravity="center"
         android:visibility="gone" />
 
-    <!-- Top bar: app name and settings, under the status bar. -->
+    <!-- Top bar: app name, another source and settings, under the status bar. -->
     <LinearLayout
         android:id="@+id/top_bar"
         android:layout_width="match_parent"
@@ -43,6 +43,14 @@
             android:textStyle="bold" />
 
         <ImageButton
+            android:id="@+id/source"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/change_source"
+            android:src="@drawable/ic_shuffle" />
+
+        <ImageButton
             android:id="@+id/settings"
             android:layout_width="48dp"
             android:layout_height="48dp"
@@ -51,7 +59,7 @@
             android:src="@drawable/ic_settings" />
     </LinearLayout>
 
-    <!-- Bottom panel: what you see, credit, and one main action. -->
+    <!-- Bottom panel: what you see, credit, set as wallpaper, keep it, learn more. -->
     <LinearLayout
         android:id="@+id/panel"
         android:layout_width="match_parent"
@@ -114,6 +122,15 @@
                 android:textColor="#1B1B1B"
                 android:textSize="15sp"
                 android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/keep"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/btn_outline"
+                android:contentDescription="@string/keep"
+                android:src="@drawable/ic_heart" />
 
             <Button
                 android:id="@+id/link"

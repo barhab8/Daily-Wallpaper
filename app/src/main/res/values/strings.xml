@@ -1,28 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Daily Wall</string>
-    <string name="intro">A new picture every day, framed for your screen, with an explanation of what you are looking at. Tap the gear to choose the source.</string>
+    <string name="intro">A new picture every day at midnight, from a different source each day, with an explanation of what you are looking at. Tap the heart to keep a picture you love.</string>
     <string name="image_desc">Picture of the day</string>
     <string name="learn_more">Learn more</string>
     <string name="settings">Settings</string>
-    <string name="settings_source">Picture source</string>
     <string name="settings_target">Set wallpaper on</string>
-    <string name="settings_quality_note">Pictures are picked in the version that fits your screen (portrait-framed on phones) and must be sharp at full screen. Mixed skips panoramas, maps and scans.</string>
-    <string name="source_nature">Nature: landscapes and wildlife (Bing)</string>
+    <string name="settings_quality_note">Bing, Windows Spotlight and Wikimedia take turns, so each day\'s picture comes from a different source and none repeats. Use the shuffle button to pick another source. Pictures are framed for your screen and must be sharp at full size.</string>
+    <string name="change_source">Show a picture from another source</string>
+    <string name="pick_source">Show a picture from</string>
+    <string name="source_bing">Bing: landscapes and wildlife</string>
     <string name="source_spotlight">Windows Spotlight: curated photos</string>
-    <string name="source_mixed">Mixed: nature, space, places, art (Wikimedia)</string>
+    <string name="source_wikimedia">Wikimedia: nature, space, places, art</string>
+    <string name="name_bing">Bing</string>
+    <string name="name_spotlight">Windows Spotlight</string>
+    <string name="name_wikimedia">Wikimedia</string>
     <string name="target_both">Home and lock screen</string>
     <string name="target_home">Home screen only</string>
     <string name="target_lock">Lock screen only</string>
-    <string name="daily">Change automatically every day</string>
+    <string name="daily">Change automatically every day at midnight</string>
     <string name="done">Done</string>
     <string name="apply">Set as wallpaper</string>
+    <string name="keep">Keep this picture as your wallpaper</string>
+    <string name="unkeep">Stop keeping this picture</string>
+    <string name="kept">Kept as your wallpaper. Daily changes are paused until you tap the heart again.</string>
+    <string name="released">Daily pictures are back on</string>
     <string name="loading">Loading today\'s picture…</string>
     <string name="applying">Setting wallpaper…</string>
     <string name="applied">Wallpaper set</string>
     <string name="hint_tap">Tap the picture to view it without text</string>
     <string name="status_today">Picture of %1$s</string>
     <string name="status_applied">Picture of %1$s - set as wallpaper</string>
+    <string name="status_pinned">Kept as your wallpaper since %1$s - daily changes paused</string>
     <string name="error_load">Could not load today\'s picture. Tap here to retry.</string>
+    <string name="error_source">No new picture from this source right now. Try another one.</string>
     <string name="error_apply">Could not set the wallpaper. Check your connection and try again.</string>
 </resources>

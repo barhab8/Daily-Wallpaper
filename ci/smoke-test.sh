@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Installs the release APK on an emulator and checks the real flow end to end:
-# load today's picture, show its explanation, set it as wallpaper, switch source, run the daily job.
+# Installs the release APK on an emulator and checks the real flow end to end: today's picture with
+# its explanation, picking another source, setting the wallpaper, the change at midnight to a
+# different source, keeping a picture through a midnight, and letting the daily pictures back.
 set -euo pipefail
 
 PKG=com.dailywall.app
@@ -60,6 +61,50 @@ PY
 # Checksums of the wallpaper files the system stores (needs adb root, available on google_apis images).
 wallpaper_ids() { adb shell 'md5sum /data/system/users/0/wallpaper* 2>/dev/null' | awk '{print $1}' | tr '\n' ' ' || true; }
 
+# Waits until the app's log has <count> lines matching <regex>.
+wait_log() { # <regex> <seconds> [count]
+  for _ in $(seq 1 "$(($2 / 3))"); do
+    if [ -n "$(adb logcat -d -b crash)" ]; then echo "FAIL app crashed"; return 1; fi
+    local n; n=$(adb logcat -d -s DailyWall:I | grep -cE "$1" || true)
+    if [ "$n" -ge "${3:-1}" ]; then adb logcat -d -s DailyWall:I | grep -E "$1" | tail -1; return 0; fi
+    sleep 3
+  done
+  echo "FAIL timeout waiting for log '$1'"; return 1
+}
+
+wait_credit() { # <text> <seconds>
+  local c=""
+  for _ in $(seq 1 "$(($2 / 3))"); do
+    if [ -n "$(adb logcat -d -b crash)" ]; then echo "FAIL app crashed"; return 1; fi
+    c=$(ui text credit)
+    if echo "$c" | grep -q "$1"; then return 0; fi
+    if ui text status | grep -q "No new picture"; then echo "FAIL $(ui text status)"; return 1; fi
+    sleep 3
+  done
+  echo "FAIL timeout, credit: '$c'"; return 1
+}
+
+pick_source() { # <label start>
+  ui tap source
+  sleep 2
+  ui taptext "$1"
+  sleep 2
+}
+
+relaunch() {
+  adb shell input keyevent KEYCODE_HOME
+  sleep 2
+  adb shell am start -n "$PKG/.MainActivity" >/dev/null
+  sleep 3
+}
+
+# Moves the emulator clock to 23:59:50 today, so the midnight alarm fires in about 10 seconds.
+almost_midnight() {
+  adb shell settings put global auto_time 0 || true
+  adb shell 'date $(date +%m%d)2359$(date +%Y).50' >/dev/null
+  echo "clock now: $(adb shell date)"
+}
+
 diag() {
   echo "== diagnostics =="
   adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" || true
@@ -68,7 +113,9 @@ diag() {
   echo "-- crash buffer --"
   adb logcat -d -b crash | head -80 || true
   echo "-- app log --"
-  adb logcat -d | grep -E "DailyWall" | grep -vE "^\S+ \S+ +[0-9]+ +[0-9]+ W DailyWall: \s+at " | tail -40 || true
+  adb logcat -d | grep -E "DailyWall" | grep -vE "^\S+ \S+ +[0-9]+ +[0-9]+ W DailyWall: \s+at " | tail -60 || true
+  echo "-- alarms --"
+  adb shell dumpsys alarm | grep -A3 "$PKG" | head -20 || true
   adb logcat -d -s System.err:W | tail -30 || true
 }
 trap 'diag' ERR
@@ -87,8 +134,8 @@ adb logcat -c
 adb logcat -b crash -c
 adb shell am start -W -n "$PKG/.MainActivity"
 
-echo "== Nature source (Bing) =="
-wait_status "Picture of" 90
+echo "== Day 1: first picture, set automatically =="
+wait_status "set as wallpaper" 120
 show_picture
 sleep 4
 shot main
@@ -104,6 +151,13 @@ sleep 1
 shot expanded
 ui tap explanation
 
+echo "== Another source by hand: Windows Spotlight =="
+pick_source "Windows Spotlight"
+wait_credit "Windows Spotlight" 120
+wait_status "Picture of" 30
+show_picture
+sleep 4
+shot spotlight
 before=$(wallpaper_ids)
 ui tap apply
 wait_status "set as wallpaper" 60
@@ -111,41 +165,71 @@ after=$(wallpaper_ids)
 echo "wallpaper ids before: $before / after: $after"
 [ "$before" != "$after" ] || { echo "FAIL wallpaper did not change"; exit 1; }
 
-echo "== Windows Spotlight source =="
-ui tap settings
-sleep 2
-shot settings
-ui tap src_spotlight
-sleep 1
-ui tap android:id/button1
-sleep 2
-wait_status "Picture of" 120
-show_picture
-sleep 4
-shot spotlight
-
-echo "== Mixed source (Wikimedia) =="
-ui tap settings
-sleep 2
-ui tap src_mixed
-sleep 1
-ui tap android:id/button1
-sleep 2
-wait_status "Picture of" 120
+echo "== Another source by hand: Wikimedia =="
+pick_source "Wikimedia"
+wait_credit "Wikimedia" 120
 show_picture
 sleep 4
 shot mixed
+ui tap apply
+wait_status "set as wallpaper" 60
 
-echo "== Daily job =="
-adb shell dumpsys jobscheduler | grep -A2 "$PKG" | head -5 || true
+echo "== Tomorrow's picture is prepared ahead =="
+sleep 10
+adb logcat -c
 adb shell cmd jobscheduler run -f "$PKG" 1
-sleep 20
+wait_log "next ready" 120
+sleep 5
+
+echo "== Midnight: new picture from a different source, without network =="
+day1=$(adb shell date +%F)
+before=$(wallpaper_ids)
+almost_midnight
+wait_log "midnight: promoted" 60
+sleep 6
+after=$(wallpaper_ids)
+day2=$(adb shell date +%F)
+echo "date $day1 -> $day2, wallpaper ids before: $before / after: $after"
+[ "$day1" != "$day2" ] || { echo "FAIL the date did not change"; exit 1; }
+[ "$before" != "$after" ] || { echo "FAIL wallpaper did not change at midnight"; exit 1; }
+adb logcat -d -s DailyWall:I | grep "midnight: promoted" | tail -1 | grep -q wikimedia \
+  && { echo "FAIL same source two days in a row"; exit 1; }
+relaunch
+wait_status "Picture of $day2 - set as wallpaper" 60
+show_picture
+sleep 4
+shot midnight
+
+echo "== Keep the picture: the next midnight changes nothing =="
+ui tap keep
+wait_status "Kept as your wallpaper" 30
+sleep 3
+shot kept
+before=$(wallpaper_ids)
+almost_midnight
+wait_log "midnight alarm" 60 2
+sleep 8
+adb shell cmd jobscheduler run -f "$PKG" 1
+sleep 15
+after=$(wallpaper_ids)
+echo "wallpaper ids before: $before / after: $after"
+[ "$before" = "$after" ] || { echo "FAIL kept wallpaper was changed"; exit 1; }
+relaunch
+wait_status "Kept as your wallpaper since $day2" 30
+
+echo "== Stop keeping: daily pictures come back =="
+ui tap keep
+day3=$(adb shell date +%F)
+wait_status "Picture of $day3 - set as wallpaper" 120
+show_picture
+after2=$(wallpaper_ids)
+[ "$after" != "$after2" ] || { echo "FAIL wallpaper did not change after releasing"; exit 1; }
 
 if [ -n "$(adb logcat -d -b crash)" ]; then
   adb logcat -d -b crash | head -60
   echo "FAIL app crashed"; exit 1
 fi
-echo "== picture candidates the app tried =="
-adb logcat -d -s DailyWall:I | grep -E "candidate|skipping|failed" | tail -20 || true
+echo "== what the app did =="
+adb logcat -d -s DailyWall:I | grep -E "current:|next ready|midnight|pinned|wallpaper set" | tail -30 || true
 adb shell pidof "$PKG" >/dev/null && echo "app still running"
 echo "SMOKE TEST PASSED"

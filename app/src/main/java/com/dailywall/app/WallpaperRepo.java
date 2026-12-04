@@ -22,40 +22,61 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.TimeZone;
 
 /**
- * Fetches the picture of the day in the version that fits this screen best (portrait-framed on
- * phones), caches it, and applies it as wallpaper. All methods block.
+ * Picks the picture of the day from a pool of sources (a different source every day), caches it,
+ * keeps tomorrow's picture ready so the midnight change needs no network, and applies wallpapers.
+ * All methods block.
  */
 final class WallpaperRepo {
 
-    static final String SRC_NATURE = "bing";          // Bing image of the day: landscapes and wildlife
+    static final String SRC_BING = "bing";            // Bing image of the day: landscapes and wildlife
     static final String SRC_SPOTLIGHT = "spotlight";  // Windows Spotlight: curated photos
-    static final String SRC_MIXED = "wikimedia";      // Wikimedia Commons picture of the day, filtered
+    static final String SRC_WIKIMEDIA = "wikimedia";  // Wikimedia Commons picture of the day, filtered
+
+    /** The sources take turns in this order, one per day. */
+    static final List<String> POOL = Arrays.asList(SRC_BING, SRC_SPOTLIGHT, SRC_WIKIMEDIA);
 
     static final int TARGET_BOTH = 0, TARGET_HOME = 1, TARGET_LOCK = 2;
 
     /** Largest enlargement of the visible crop we accept; above this pictures look soft. */
     static final float MAX_UPSCALE = 1.75f;
 
-    private static final String UA = "DailyWall/1.2 (Android wallpaper app)";
+    /** How many recent pictures are remembered so none is shown twice. */
+    private static final int HISTORY = 60;
+
+    private static final String UA = "DailyWall/1.3 (Android wallpaper app)";
     private static final String BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
     private static final String TAG = "DailyWall";
 
+    /** Guards today's and the kept picture files and their stored details. */
+    private static final Object LOCK = new Object();
+    /** One download of tomorrow's picture at a time (the app and the job may both ask). */
+    private static final Object NEXT_LOCK = new Object();
+
     private WallpaperRepo() {}
 
-    /** Metadata of a downloaded picture. */
-    private static final class Pic {
-        String title = "", explanation = "", credit = "", link = "";
+    /** A picture and where it came from. Stored in prefs under a prefix: cur_, next_ or pin_. */
+    static final class Pic {
+        String source = "", key = "", title = "", explanation = "", credit = "", link = "";
         int width, height;
         float upscale;
+
+        boolean fits() {
+            return upscale > 0f && upscale <= MAX_UPSCALE;
+        }
     }
 
     /** Screen size in pixels, as the wallpaper will be shown. */
@@ -81,17 +102,37 @@ final class WallpaperRepo {
         return new File(c.getFilesDir(), "today.jpg");
     }
 
+    static File pinnedFile(Context c) {
+        return new File(c.getFilesDir(), "pinned.jpg");
+    }
+
+    private static File nextFile(Context c) {
+        return new File(c.getFilesDir(), "next.jpg");
+    }
+
     static String today() {
         return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
     }
 
-    /** True if the cached picture is today's picture from the selected source and fits the screen. */
+    static Pic current(Context c) {
+        return load(prefs(c), "cur_");
+    }
+
+    static Pic pinned(Context c) {
+        return load(prefs(c), "pin_");
+    }
+
+    static boolean isPinned(Context c) {
+        return prefs(c).getBoolean("pinned", false) && pinnedFile(c).exists();
+    }
+
+    static boolean autoChange(Context c) {
+        return prefs(c).getBoolean("auto", true);
+    }
+
+    /** True if the cached picture is today's picture and fits the screen. */
     static boolean isCurrent(Context c) {
-        SharedPreferences p = prefs(c);
-        float up = p.getFloat("upscale", 0f);
-        return today().equals(p.getString("date", null))
-                && p.getString("source", SRC_NATURE).equals(p.getString("fetched_source", null))
-                && up > 0f && up <= MAX_UPSCALE
+        return today().equals(prefs(c).getString("cur_date", null)) && current(c).fits()
                 && imageFile(c).exists();
     }
 
@@ -99,38 +140,234 @@ final class WallpaperRepo {
     static boolean isApplied(Context c) {
         SharedPreferences p = prefs(c);
         return isCurrent(c) && today().equals(p.getString("applied", null))
-                && p.getString("fetched_source", "").equals(p.getString("applied_source", null));
+                && p.getString("cur_key", "").equals(p.getString("applied_key", null));
     }
 
-    /** Downloads today's picture unless already cached. Returns true if a new picture was stored. */
-    static boolean refresh(Context c) throws IOException, JSONException {
-        if (isCurrent(c)) return false;
-        SharedPreferences p = prefs(c);
-        String src = p.getString("source", SRC_NATURE);
-        Screen screen = new Screen(c);
-        File tmp = new File(c.getFilesDir(), "download.tmp");
-        Pic pic;
-        if (SRC_MIXED.equals(src)) pic = fetchWikimedia(tmp, screen);
-        else if (SRC_SPOTLIGHT.equals(src)) pic = fetchSpotlight(tmp, screen);
-        else pic = fetchBing(tmp, screen);
-        if (!tmp.renameTo(imageFile(c))) throw new IOException("Could not save picture");
+    // ---------------------------------------------------------------------------------------
+    // Daily change
 
-        p.edit()
-                .putString("date", today())
-                .putString("fetched_source", src)
-                .putString("title", pic.title)
-                .putString("explanation", pic.explanation)
-                .putString("credit", pic.credit)
-                .putString("link", pic.link)
-                .putInt("width", pic.width)
-                .putInt("height", pic.height)
-                .putFloat("upscale", pic.upscale)
-                .commit();
+    /**
+     * Makes sure today has its own picture (from a different source than yesterday) and, if daily
+     * changes are on and nothing was set today, sets it as wallpaper. Does nothing while a picture
+     * is kept.
+     */
+    static void daily(Context c) throws IOException {
+        synchronized (LOCK) {
+            if (isPinned(c)) {
+                Log.i(TAG, "pinned: keeping wallpaper");
+                return;
+            }
+            if (!isCurrent(c) && !promoteNext(c)) newDay(c);
+            if (autoChange(c) && !today().equals(prefs(c).getString("applied", null))) apply(c);
+        }
+    }
+
+    /**
+     * Midnight alarm: switch to the picture prepared earlier, without network. Returns false if
+     * none was ready, so the caller can wait for a connection instead.
+     */
+    static boolean midnight(Context c) {
+        synchronized (LOCK) {
+            if (isPinned(c)) {
+                Log.i(TAG, "pinned: keeping wallpaper");
+                return true;
+            }
+            if (!autoChange(c)) return true;
+            try {
+                if (!isCurrent(c) && !promoteNext(c)) {
+                    Log.i(TAG, "midnight: no picture ready, waiting for network");
+                    return false;
+                }
+                if (!today().equals(prefs(c).getString("applied", null))) apply(c);
+                return true;
+            } catch (IOException e) {
+                Log.w(TAG, "midnight change failed", e);
+                return false;
+            }
+        }
+    }
+
+    /** Uses the prepared picture as today's, if it is from a different source and not seen yet. */
+    private static boolean promoteNext(Context c) {
+        SharedPreferences p = prefs(c);
+        Pic next = load(p, "next_");
+        String last = p.getString("cur_source", "");
+        if (!nextFile(c).exists() || next.source.isEmpty() || next.source.equals(last)
+                || history(p).contains(next.key) || !next.fits()) {
+            return false;
+        }
+        if (!nextFile(c).renameTo(imageFile(c))) return false;
+        makeCurrent(c, next);
+        Log.i(TAG, "midnight: promoted " + next.source);
         return true;
     }
 
+    /** Downloads a new picture for today, trying the sources in turn after yesterday's. */
+    private static void newDay(Context c) throws IOException {
+        String last = prefs(c).getString("cur_source", "");
+        IOException error = null;
+        for (String src : rotation(last, true)) {
+            try {
+                fetchInto(c, src);
+                return;
+            } catch (IOException | JSONException e) {
+                Log.w(TAG, "day change: " + src + " failed", e);
+                error = e instanceof IOException ? (IOException) e : new IOException(e);
+            }
+        }
+        throw error != null ? error : new IOException("No source available");
+    }
+
+    /** Shows a new picture from the chosen source right away (does not set it as wallpaper). */
+    static void pickSource(Context c, String src) throws IOException, JSONException {
+        synchronized (LOCK) {
+            fetchInto(c, src);
+        }
+    }
+
+    /**
+     * Downloads tomorrow's picture ahead of time from the next source in turn, so the change at
+     * midnight is instant and works offline. Does nothing if it is already prepared.
+     */
+    static void prepareNext(Context c) {
+        synchronized (NEXT_LOCK) {
+            SharedPreferences p = prefs(c);
+            if (isPinned(c) || !autoChange(c)) return;
+            String cur = p.getString("cur_source", "");
+            Pic ready = load(p, "next_");
+            if (nextFile(c).exists() && !ready.source.isEmpty() && !ready.source.equals(cur)
+                    && !history(p).contains(ready.key)) {
+                Log.i(TAG, "next ready (cached): " + ready.source + " " + ready.key);
+                return;
+            }
+            Screen screen = new Screen(c);
+            File tmp = new File(c.getFilesDir(), "next.tmp");
+            for (String src : rotation(cur, false)) {
+                try {
+                    Pic pic = fetch(src, tmp, screen, history(p));
+                    synchronized (LOCK) {
+                        if (src.equals(p.getString("cur_source", "")) || history(p).contains(pic.key)) continue;
+                        if (!tmp.renameTo(nextFile(c))) continue;
+                        SharedPreferences.Editor e = p.edit();
+                        save(e, "next_", pic);
+                        e.commit();
+                    }
+                    Log.i(TAG, "next ready: " + src + " " + pic.key);
+                    return;
+                } catch (IOException | JSONException e) {
+                    Log.w(TAG, "preparing next from " + src + " failed", e);
+                }
+            }
+        }
+    }
+
+    /** The pool in daily order, starting after the given source. The given source goes last, or is left out. */
+    private static List<String> rotation(String after, boolean includeAfter) {
+        int start = POOL.indexOf(after) + 1;
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < POOL.size(); i++) {
+            String s = POOL.get((start + i) % POOL.size());
+            if (!s.equals(after)) out.add(s);
+        }
+        if (includeAfter && POOL.contains(after)) out.add(after);
+        return out;
+    }
+
+    /** Downloads a new picture from src and makes it today's picture. */
+    private static void fetchInto(Context c, String src) throws IOException, JSONException {
+        File tmp = new File(c.getFilesDir(), "download.tmp");
+        Pic pic = fetch(src, tmp, new Screen(c), history(prefs(c)));
+        if (!tmp.renameTo(imageFile(c))) throw new IOException("Could not save picture");
+        makeCurrent(c, pic);
+    }
+
+    private static void makeCurrent(Context c, Pic pic) {
+        SharedPreferences p = prefs(c);
+        Set<String> h = history(p);
+        h.add(pic.key);
+        List<String> keep = new ArrayList<>(h);
+        if (keep.size() > HISTORY) keep = keep.subList(keep.size() - HISTORY, keep.size());
+        SharedPreferences.Editor e = p.edit();
+        save(e, "cur_", pic);
+        e.putString("cur_date", today()).putString("history", String.join("\n", keep)).commit();
+        Log.i(TAG, "current: " + pic.source + " " + pic.key);
+    }
+
+    private static Set<String> history(SharedPreferences p) {
+        Set<String> s = new LinkedHashSet<>();
+        for (String k : p.getString("history", "").split("\n")) {
+            if (!k.isEmpty()) s.add(k);
+        }
+        return s;
+    }
+
+    private static void save(SharedPreferences.Editor e, String prefix, Pic pic) {
+        e.putString(prefix + "source", pic.source)
+                .putString(prefix + "key", pic.key)
+                .putString(prefix + "title", pic.title)
+                .putString(prefix + "explanation", pic.explanation)
+                .putString(prefix + "credit", pic.credit)
+                .putString(prefix + "link", pic.link)
+                .putInt(prefix + "width", pic.width)
+                .putInt(prefix + "height", pic.height)
+                .putFloat(prefix + "upscale", pic.upscale);
+    }
+
+    private static Pic load(SharedPreferences p, String prefix) {
+        Pic pic = new Pic();
+        pic.source = p.getString(prefix + "source", "");
+        pic.key = p.getString(prefix + "key", "");
+        pic.title = p.getString(prefix + "title", "");
+        pic.explanation = p.getString(prefix + "explanation", "");
+        pic.credit = p.getString(prefix + "credit", "");
+        pic.link = p.getString(prefix + "link", "");
+        pic.width = p.getInt(prefix + "width", 0);
+        pic.height = p.getInt(prefix + "height", 0);
+        pic.upscale = p.getFloat(prefix + "upscale", 0f);
+        return pic;
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Keep a picture
+
+    /** Keeps the picture on screen as the wallpaper until unpin() is called. */
+    static void pin(Context c) throws IOException {
+        synchronized (LOCK) {
+            boolean alreadySet = isApplied(c);
+            Files.copy(imageFile(c).toPath(), pinnedFile(c).toPath(), StandardCopyOption.REPLACE_EXISTING);
+            SharedPreferences.Editor e = prefs(c).edit();
+            save(e, "pin_", current(c));
+            e.putBoolean("pinned", true).putString("pin_since", today()).commit();
+            if (!alreadySet) setWallpaper(c, pinnedFile(c), current(c).key);
+            Log.i(TAG, "pinned " + current(c).key);
+        }
+    }
+
+    /** Lets the daily pictures take over again. */
+    static void unpin(Context c) {
+        synchronized (LOCK) {
+            prefs(c).edit().putBoolean("pinned", false).commit();
+            //noinspection ResultOfMethodCallIgnored
+            pinnedFile(c).delete();
+            Log.i(TAG, "unpinned");
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Sources. Each skips pictures already shown (keys in `seen`).
+
+    private static Pic fetch(String src, File dest, Screen screen, Set<String> seen)
+            throws IOException, JSONException {
+        Pic pic;
+        if (SRC_WIKIMEDIA.equals(src)) pic = fetchWikimedia(dest, screen, seen);
+        else if (SRC_SPOTLIGHT.equals(src)) pic = fetchSpotlight(dest, screen, seen);
+        else pic = fetchBing(dest, screen, seen);
+        pic.source = src;
+        return pic;
+    }
+
     /** Bing image of the day: editor-framed portrait version on phones. Walks back up to 7 days. */
-    private static Pic fetchBing(File dest, Screen screen) throws IOException, JSONException {
+    private static Pic fetchBing(File dest, Screen screen, Set<String> seen) throws IOException, JSONException {
         JSONArray images = new JSONObject(get("https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=en-US", UA))
                 .getJSONArray("images");
         String[] suffixes = screen.portrait()
@@ -138,10 +375,12 @@ final class WallpaperRepo {
                 : new String[]{"_UHD.jpg", "_1920x1080.jpg"};
         for (int i = 0; i < images.length(); i++) {
             JSONObject img = images.getJSONObject(i);
+            Pic pic = new Pic();
+            pic.key = "bing:" + img.getString("urlbase");
+            if (seen.contains(pic.key)) continue;
             // "copyright" looks like: "Lake Louise, Banff National Park, Canada (© Photographer/Agency)"
             String copyright = img.optString("copyright");
             int cut = copyright.lastIndexOf(" (©");
-            Pic pic = new Pic();
             pic.explanation = cut > 0 ? copyright.substring(0, cut) : copyright;
             pic.credit = cut > 0 ? copyright.substring(cut + 2, copyright.length() - 1) : "";
             pic.title = img.optString("title");
@@ -153,11 +392,11 @@ final class WallpaperRepo {
                 if (downloadIfFits(base + suffix, dest, pic, screen, UA)) return pic;
             }
         }
-        throw new IOException("No Bing picture in the last week fits this screen");
+        throw new IOException("No new Bing picture fits this screen");
     }
 
     /** Windows Spotlight: portrait or landscape asset matching the screen. */
-    private static Pic fetchSpotlight(File dest, Screen screen) throws IOException, JSONException {
+    private static Pic fetchSpotlight(File dest, Screen screen, Set<String> seen) throws IOException, JSONException {
         Locale loc = Locale.getDefault();
         String country = loc.getCountry().isEmpty() ? "US" : loc.getCountry();
         String locale = loc.getLanguage() + "-" + country;
@@ -190,8 +429,11 @@ final class WallpaperRepo {
                 if (landscape != null) urls.add(landscape);
                 if (portrait != null) urls.add(portrait);
             }
+            if (urls.isEmpty()) continue;
 
             Pic pic = new Pic();
+            pic.key = "spotlight:" + (landscape != null ? landscape : portrait);
+            if (seen.contains(pic.key)) continue;
             String[] hover = ad.optString("iconHoverText").split("[\\r\\n]+");
             pic.title = ad.optString("title").trim();
             if (pic.title.isEmpty() && hover.length > 0) pic.title = hover[0].trim();
@@ -210,7 +452,7 @@ final class WallpaperRepo {
                 if (downloadIfFits(u, dest, pic, screen, BROWSER_UA)) return pic;
             }
         }
-        throw new IOException("No Windows Spotlight picture fits this screen");
+        throw new IOException("No new Windows Spotlight picture fits this screen");
     }
 
     private static JSONArray spotlightItems(String url) {
@@ -230,7 +472,7 @@ final class WallpaperRepo {
     }
 
     /** Wikimedia Commons picture of the day, photos only, near-screen shapes. Walks back 10 days. */
-    private static Pic fetchWikimedia(File dest, Screen screen) throws IOException, JSONException {
+    private static Pic fetchWikimedia(File dest, Screen screen, Set<String> seen) throws IOException, JSONException {
         Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
         for (int back = 0; back < 10; back++) {
             String path = String.format(Locale.US, "%04d/%02d/%02d",
@@ -248,6 +490,11 @@ final class WallpaperRepo {
                 Log.i(TAG, "wikimedia " + path + ": no image in feed");
                 continue;
             }
+
+            String fileTitle = im.optString("title");
+            Pic pic = new Pic();
+            pic.key = "wikimedia:" + fileTitle;
+            if (seen.contains(pic.key)) continue;
 
             JSONObject orig = im.optJSONObject("image");
             JSONObject thumb = im.optJSONObject("thumbnail");
@@ -278,8 +525,6 @@ final class WallpaperRepo {
                 url = thumb.optString("source").replaceFirst("/\\d+px-", "/3840px-");
             }
 
-            Pic pic = new Pic();
-            String fileTitle = im.optString("title");
             pic.title = fileTitle.replaceFirst("^File:", "").replaceFirst("\\.[A-Za-z0-9]+$", "").replace('_', ' ');
             JSONObject desc = im.optJSONObject("description");
             pic.explanation = desc != null ? desc.optString("text") : "";
@@ -292,7 +537,7 @@ final class WallpaperRepo {
             pic.link = im.optString("file_page", "https://commons.wikimedia.org/wiki/" + fileTitle.replace(' ', '_'));
             if (downloadIfFits(url, dest, pic, screen, UA)) return pic;
         }
-        throw new IOException("No Wikimedia photo in the last 10 days fits this screen");
+        throw new IOException("No new Wikimedia photo in the last 10 days fits this screen");
     }
 
     /** Downloads url to dest and keeps it only if its visible crop needs at most MAX_UPSCALE. */
@@ -305,7 +550,7 @@ final class WallpaperRepo {
         }
         if (!fillSize(dest, pic, screen)) return false;
         Log.i(TAG, "candidate " + pic.width + "x" + pic.height + " upscale " + pic.upscale + ": " + url);
-        return pic.upscale <= MAX_UPSCALE;
+        return pic.fits();
     }
 
     /** Reads the picture size and computes the enlargement its screen crop needs. */
@@ -331,12 +576,23 @@ final class WallpaperRepo {
         return new Rect(0, (bh - h) / 2, bw, (bh + h) / 2);
     }
 
-    /** Sets the cached picture as wallpaper, centred and cropped to the screen. */
+    // ---------------------------------------------------------------------------------------
+    // Wallpaper
+
+    /** Sets the picture on screen as wallpaper. If a picture was kept, the daily pictures take over again. */
     static void apply(Context c) throws IOException {
+        synchronized (LOCK) {
+            if (prefs(c).getBoolean("pinned", false)) unpin(c);
+            setWallpaper(c, imageFile(c), current(c).key);
+        }
+    }
+
+    /** Sets a picture file as wallpaper, centred and cropped to the screen. */
+    private static void setWallpaper(Context c, File file, String key) throws IOException {
         DisplayMetrics dm = c.getResources().getDisplayMetrics();
         int screenW = Math.min(dm.widthPixels, dm.heightPixels);
         int screenH = Math.max(dm.widthPixels, dm.heightPixels);
-        Bitmap bmp = decode(imageFile(c), screenH);
+        Bitmap bmp = decode(file, screenH);
         if (bmp == null) throw new IOException("Picture could not be decoded");
 
         Rect crop = cropRect(bmp.getWidth(), bmp.getHeight(), screenW, screenH);
@@ -351,8 +607,8 @@ final class WallpaperRepo {
         } finally {
             bmp.recycle();
         }
-        p.edit().putString("applied", today())
-                .putString("applied_source", p.getString("fetched_source", "")).commit();
+        p.edit().putString("applied", today()).putString("applied_key", key).commit();
+        Log.i(TAG, "wallpaper set: " + key);
     }
 
     /** Decodes with power-of-two downsampling so the short side stays at least minSide pixels. */
@@ -367,6 +623,9 @@ final class WallpaperRepo {
         o.inSampleSize = sample;
         return BitmapFactory.decodeFile(f.getPath(), o);
     }
+
+    // ---------------------------------------------------------------------------------------
+    // HTTP
 
     private static HttpURLConnection open(String url, String ua) throws IOException {
         HttpURLConnection con = (HttpURLConnection) new URL(url).openConnection();

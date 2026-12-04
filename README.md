@@ -2,13 +2,19 @@
 
 Tiny Android app (Java, zero dependencies) that sets a new wallpaper every day and explains what is in the picture.
 
-- **Nature** (default): Bing image of the day, in Bing's portrait-framed 1080x1920 version on phones.
-- **Windows Spotlight**: the curated Windows lock-screen photos, portrait version on phones.
-- **Mixed**: Wikimedia Commons picture of the day, photos only (no panoramas, maps or scans).
+- **A different source every day.** Bing (landscapes and wildlife), Windows Spotlight (curated photos)
+  and Wikimedia Commons (photos only, no panoramas, maps or scans) take turns. The app remembers the
+  last 60 pictures, so none repeats even when a source has not published a new one yet.
+- **Changes at midnight.** An exact alarm at 00:00 switches to a picture downloaded earlier in the
+  day, so the change is instant and needs no connection. A background job every ~6 hours catches up
+  if the phone was off and prepares the next picture.
+- **Keep a picture.** Tap the heart to keep the picture as your wallpaper; daily changes pause until
+  you tap the heart again (or set another picture as wallpaper).
+- **Not your taste?** The shuffle button at the top shows a picture from the source you choose;
+  tap "Set as wallpaper" to use it.
 - Every picture must stay sharp at full screen: the visible crop may be enlarged at most 1.75x.
-  If today's picture does not qualify, the most recent one that does is used.
+  Phones get the portrait-framed version where the source has one.
 - Apply to home screen, lock screen, or both. Tap the picture to see it without text.
-- A background job runs every ~6 hours with network; it downloads only when the date changes.
 
 ## Get the APK
 
@@ -37,4 +43,4 @@ Output: `app/build/outputs/apk/release/app-release.apk`. It is signed with the d
 
 - Min Android 8.0 (API 26).
 - Bing images are copyrighted and licensed by Microsoft for wallpaper use only; Wikimedia pictures carry free licenses shown under the picture.
-- Some phones (Xiaomi, Huawei, Samsung battery savers) delay background jobs. If the wallpaper does not change daily, exclude Daily Wall from battery optimization.
+- Some phones (Xiaomi, Huawei, Samsung battery savers) delay alarms and background jobs. If the wallpaper does not change daily, exclude Daily Wall from battery optimization.
