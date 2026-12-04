@@ -68,7 +68,7 @@ diag() {
   echo "-- crash buffer --"
   adb logcat -d -b crash | head -80 || true
   echo "-- app log --"
-  adb logcat -d | grep -E "DailyWall" | tail -40 || true
+  adb logcat -d | grep -E "DailyWall" | grep -vE "^\S+ \S+ +[0-9]+ +[0-9]+ W DailyWall: \s+at " | tail -40 || true
   adb logcat -d -s System.err:W | tail -30 || true
 }
 trap 'diag' ERR

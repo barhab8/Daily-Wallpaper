@@ -244,21 +244,32 @@ final class WallpaperRepo {
                 Log.w(TAG, "feed " + path + " failed", e);
                 continue;
             }
-            if (im == null) continue;
+            if (im == null) {
+                Log.i(TAG, "wikimedia " + path + ": no image in feed");
+                continue;
+            }
 
             JSONObject orig = im.optJSONObject("image");
             JSONObject thumb = im.optJSONObject("thumbnail");
-            if (orig == null) continue;
+            if (orig == null) {
+                Log.i(TAG, "wikimedia " + path + ": no original");
+                continue;
+            }
             int w = orig.optInt("width"), h = orig.optInt("height");
             String src = orig.optString("source");
             String lower = src.toLowerCase(Locale.US);
 
             // Photos only: JPEG files. SVG/PNG/TIFF are usually maps, diagrams or scans.
-            if (!(lower.endsWith(".jpg") || lower.endsWith(".jpeg"))) continue;
+            if (!(lower.endsWith(".jpg") || lower.endsWith(".jpeg"))) {
+                Log.i(TAG, "wikimedia " + path + ": skip, not a JPEG photo: " + src);
+                continue;
+            }
             // No panoramas or thin strips.
-            if (w <= 0 || h <= 0) continue;
-            float aspect = (float) w / h;
-            if (aspect < 0.5f || aspect > 1.8f) continue;
+            float aspect = h > 0 ? (float) w / h : 0f;
+            if (aspect < 0.5f || aspect > 1.8f) {
+                Log.i(TAG, "wikimedia " + path + ": skip, shape " + w + "x" + h + ": " + src);
+                continue;
+            }
 
             String url = src;
             if (Math.max(w, h) > 8192 && thumb != null && w > 3840) {
