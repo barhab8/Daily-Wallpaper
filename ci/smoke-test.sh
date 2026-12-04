@@ -121,7 +121,7 @@ diag() {
   adb shell dumpsys alarm | grep -A3 "$PKG" | head -20 || true
   adb logcat -d -s System.err:W | tail -30 || true
 }
-trap 'diag' ERR
+trap 'rc=$?; [ "$rc" -eq 0 ] || diag' EXIT
 
 # Let the launcher finish its first-boot start-up so it does not cover the app.
 sleep 20
@@ -131,6 +131,10 @@ sleep 3
 adb root >/dev/null 2>&1 || true
 adb wait-for-device
 sleep 2
+
+# Android shows a one-time "Viewing full screen" notice the first time an app hides the system
+# bars; mark it as seen so it does not take the test's taps.
+adb shell settings put secure immersive_mode_confirmations confirmed || true
 
 adb install -r "$APK"
 adb logcat -c
@@ -148,6 +152,8 @@ shot main
 
 ui tap image
 sleep 2
+ui taptext "Got it"
+sleep 1
 shot clean
 [ -z "$(ui text title)" ] || echo "(note: title still in the view dump while hidden)"
 ui tap image
