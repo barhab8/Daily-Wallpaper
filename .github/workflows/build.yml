@@ -21,24 +21,44 @@ jobs:
       - name: Load the signing key
         env:
           KEYSTORE: ${{ secrets.DAILYWALL_KEYSTORE }}
+          PASSWORD: ${{ secrets.DAILYWALL_KEY_PASSWORD }}
         run: |
-          # Spaces and line breaks picked up while pasting the secret are ignored.
-          clean=$(printf '%s' "$KEYSTORE" | tr -d ' \t\r\n')
-          if [ -z "$clean" ]; then
-            echo "::error::Repository secret DAILYWALL_KEYSTORE is missing (see README, Signing)."
+          if [ -z "$KEYSTORE" ] || [ -z "$PASSWORD" ]; then
+            echo "::error::Repository secrets DAILYWALL_KEYSTORE and DAILYWALL_KEY_PASSWORD are needed (see README, Signing)."
             exit 1
           fi
+          # The secret may carry extra text pasted along with the key (labels, the fingerprint line,
+          # spaces, line breaks). Take the long base64 run and accept it only if it is exactly the key.
+          ks="$RUNNER_TEMP/dailywall.p12"
           expected=$(cat ci/signing-keystore-sha256.txt)
-          if ! printf '%s' "$clean" | base64 -d > "$RUNNER_TEMP/dailywall.p12" 2>/dev/null \
-              || [ "$(sha256sum "$RUNNER_TEMP/dailywall.p12" | cut -c1-64)" != "$expected" ]; then
-            echo "::error::DAILYWALL_KEYSTORE does not hold the Daily Wall key: it has ${#clean} characters, the key has 3432. Paste the long line again, all of it and nothing else."
+          found=""
+          # Base64 never contains ":", so lines with one are labels or the fingerprint.
+          for candidate in \
+              "$(printf '%s\n' "$KEYSTORE" | tr -d '\r' | grep -v ':' | tr -d ' \t\n')" \
+              "$(printf '%s' "$KEYSTORE" | tr -d ' \t\r' | grep -oE '[A-Za-z0-9+/=]{100,}' | awk 'length > length(m) { m = $0 } END { print m }')" \
+              "$(printf '%s' "$KEYSTORE" | tr '\t\r\n' '   ' | grep -oE '[A-Za-z0-9+/=]{100,}' | awk 'length > length(m) { m = $0 } END { print m }')"; do
+            if printf '%s' "$candidate" | base64 -d > "$ks" 2>/dev/null \
+                && [ "$(sha256sum "$ks" | cut -c1-64)" = "$expected" ]; then
+              found=yes
+              break
+            fi
+          done
+          if [ -z "$found" ]; then
+            echo "::error::DAILYWALL_KEYSTORE does not contain the Daily Wall key. Paste the long line from the key file again, all of it."
             exit 1
           fi
-          echo "DAILYWALL_KEYSTORE_FILE=$RUNNER_TEMP/dailywall.p12" >> "$GITHUB_ENV"
+          pw=$(printf '%s' "$PASSWORD" | tr -d ' \t\r\n')
+          pw=${pw#Value:}
+          echo "::add-mask::$pw"
+          if ! keytool -list -keystore "$ks" -storetype PKCS12 -storepass "$pw" > /dev/null 2>&1; then
+            echo "::error::DAILYWALL_KEY_PASSWORD does not open the Daily Wall key. Paste the short value from the key file again."
+            exit 1
+          fi
+          echo "DAILYWALL_KEYSTORE_FILE=$ks" >> "$GITHUB_ENV"
+          echo "DAILYWALL_KEY_PASSWORD=$pw" >> "$GITHUB_ENV"
+          echo "Signing key loaded."
 
       - name: Build release APK
-        env:
-          DAILYWALL_KEY_PASSWORD: ${{ secrets.DAILYWALL_KEY_PASSWORD }}
         run: ./gradlew --no-daemon assembleRelease
 
       - name: Check the APK is signed with the Daily Wall key
