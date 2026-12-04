@@ -2,9 +2,12 @@
 
 Tiny Android app (Java, zero dependencies) that sets a new wallpaper every day and explains what is in the picture.
 
-- **Nature** source: Bing image of the day (mostly landscapes and wildlife).
-- **Mixed** source: Wikimedia Commons picture of the day (nature, architecture, space, history, art).
-- Apply to home screen, lock screen, or both.
+- **Nature** (default): Bing image of the day, in Bing's portrait-framed 1080x1920 version on phones.
+- **Windows Spotlight**: the curated Windows lock-screen photos, portrait version on phones.
+- **Mixed**: Wikimedia Commons picture of the day, photos only (no panoramas, maps or scans).
+- Every picture must stay sharp at full screen: the visible crop may be enlarged at most 1.75x.
+  If today's picture does not qualify, the most recent one that does is used.
+- Apply to home screen, lock screen, or both. Tap the picture to see it without text.
 - A background job runs every ~6 hours with network; it downloads only when the date changes.
 
 ## Get the APK

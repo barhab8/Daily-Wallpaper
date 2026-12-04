@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Daily Wall</string>
-    <string name="intro">A new 4K picture every day, with an explanation of what you are looking at. Tap the gear to choose the source.</string>
+    <string name="intro">A new picture every day, framed for your screen, with an explanation of what you are looking at. Tap the gear to choose the source.</string>
     <string name="image_desc">Picture of the day</string>
     <string name="learn_more">Learn more</string>
     <string name="settings">Settings</string>
     <string name="settings_source">Picture source</string>
     <string name="settings_target">Set wallpaper on</string>
-    <string name="settings_4k_note">Only 4K pictures (at least 3840 pixels wide or tall) are used. If today\'s picture is smaller, the most recent 4K picture is shown instead.</string>
+    <string name="settings_quality_note">Pictures are picked in the version that fits your screen (portrait-framed on phones) and must be sharp at full screen. Mixed skips panoramas, maps and scans.</string>
     <string name="source_nature">Nature: landscapes and wildlife (Bing)</string>
+    <string name="source_spotlight">Windows Spotlight: curated photos</string>
     <string name="source_mixed">Mixed: nature, space, places, art (Wikimedia)</string>
     <string name="target_both">Home and lock screen</string>
     <string name="target_home">Home screen only</string>
@@ -16,7 +17,7 @@
     <string name="daily">Change automatically every day</string>
     <string name="done">Done</string>
     <string name="apply">Set as wallpaper</string>
-    <string name="loading">Loading today\'s 4K picture…</string>
+    <string name="loading">Loading today\'s picture…</string>
     <string name="applying">Setting wallpaper…</string>
     <string name="applied">Wallpaper set</string>
     <string name="hint_tap">Tap the picture to view it without text</string>

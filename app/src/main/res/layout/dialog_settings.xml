@@ -26,6 +26,11 @@
                 android:text="@string/source_nature" />
 
             <RadioButton
+                android:id="@+id/src_spotlight"
+                style="@style/SettingsOption"
+                android:text="@string/source_spotlight" />
+
+            <RadioButton
                 android:id="@+id/src_mixed"
                 style="@style/SettingsOption"
                 android:text="@string/source_mixed" />
@@ -70,7 +75,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:paddingBottom="8dp"
-            android:text="@string/settings_4k_note"
+            android:text="@string/settings_quality_note"
             android:textColor="?android:attr/textColorSecondary"
             android:textSize="12sp" />
     </LinearLayout>

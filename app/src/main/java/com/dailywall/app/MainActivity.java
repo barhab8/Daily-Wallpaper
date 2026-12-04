@@ -113,10 +113,12 @@ public class MainActivity extends Activity {
         View v = getLayoutInflater().inflate(R.layout.dialog_settings, null);
 
         RadioGroup source = v.findViewById(R.id.source_group);
-        source.check(WallpaperRepo.SRC_MIXED.equals(p.getString("source", WallpaperRepo.SRC_NATURE))
-                ? R.id.src_mixed : R.id.src_nature);
+        String cur = p.getString("source", WallpaperRepo.SRC_NATURE);
+        source.check(WallpaperRepo.SRC_MIXED.equals(cur) ? R.id.src_mixed
+                : WallpaperRepo.SRC_SPOTLIGHT.equals(cur) ? R.id.src_spotlight : R.id.src_nature);
         source.setOnCheckedChangeListener((g, id) -> {
-            p.edit().putString("source", id == R.id.src_mixed ? WallpaperRepo.SRC_MIXED : WallpaperRepo.SRC_NATURE).apply();
+            p.edit().putString("source", id == R.id.src_mixed ? WallpaperRepo.SRC_MIXED
+                    : id == R.id.src_spotlight ? WallpaperRepo.SRC_SPOTLIGHT : WallpaperRepo.SRC_NATURE).apply();
             load();
         });
 
@@ -175,7 +177,7 @@ public class MainActivity extends Activity {
         String c = current ? p.getString("credit", "") : "";
         int w = p.getInt("width", 0), h = p.getInt("height", 0);
         if (current && w > 0) {
-            String res = String.format(Locale.US, "4K %d×%d", w, h);
+            String res = String.format(Locale.US, "%d×%d", w, h);
             c = c.isEmpty() ? res : res + "  ·  " + c;
         }
         credit.setText(c);

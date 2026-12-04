@@ -28,12 +28,15 @@ show_picture() {
   local c; c=$(ui text credit)
   echo "credit:      $c"
   [ -n "$(ui text explanation)" ] || { echo "FAIL empty explanation"; exit 1; }
-  # The credit line starts with the real resolution, e.g. "4K 3840×2160".
+  # The credit line starts with the real resolution, e.g. "1080×1920".
   local dims; dims=$(echo "$c" | grep -oE '[0-9]{3,5}' | head -2 | tr '\n' ' ')
   local w h; read -r w h <<<"$dims"
-  local long=$(( w > h ? w : h ))
-  echo "resolution:  ${w}x${h}"
-  [ "$long" -ge 3840 ] || { echo "FAIL picture is not 4K"; exit 1; }
+  # Enlargement the centred crop needs on the 1080x2400 emulator screen; above 1.75 looks soft.
+  local up; up=$(awk -v w="$w" -v h="$h" 'BEGIN { sw=1080; sh=2400;
+    if (w*sh > h*sw) { cw=h*sw/sh; ch=h } else { cw=w; ch=w*sh/sw }
+    a=sw/cw; b=sh/ch; printf "%.2f", (a>b?a:b) }')
+  echo "resolution:  ${w}x${h} (upscale ${up}x on 1080x2400)"
+  awk -v u="$up" 'BEGIN { exit !(u <= 1.75) }' || { echo "FAIL picture does not fit the screen sharply"; exit 1; }
 }
 
 # Prints a small JPEG of the screen as base64 into the log so the layout can be reviewed.
@@ -108,10 +111,22 @@ after=$(wallpaper_ids)
 echo "wallpaper ids before: $before / after: $after"
 [ "$before" != "$after" ] || { echo "FAIL wallpaper did not change"; exit 1; }
 
-echo "== Mixed source (Wikimedia) =="
+echo "== Windows Spotlight source =="
 ui tap settings
 sleep 2
 shot settings
+ui tap src_spotlight
+sleep 1
+ui tap android:id/button1
+sleep 2
+wait_status "Picture of" 120
+show_picture
+sleep 4
+shot spotlight
+
+echo "== Mixed source (Wikimedia) =="
+ui tap settings
+sleep 2
 ui tap src_mixed
 sleep 1
 ui tap android:id/button1
@@ -130,5 +145,7 @@ if [ -n "$(adb logcat -d -b crash)" ]; then
   adb logcat -d -b crash | head -60
   echo "FAIL app crashed"; exit 1
 fi
+echo "== picture candidates the app tried =="
+adb logcat -d -s DailyWall:I | grep -E "candidate|skipping|failed" | tail -20 || true
 adb shell pidof "$PKG" >/dev/null && echo "app still running"
 echo "SMOKE TEST PASSED"
