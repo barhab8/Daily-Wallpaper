@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- A sun over a horizon. Also used as the monochrome (themed) icon. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- sun -->
-    <path android:fillColor="#FFD54F"
-        android:pathData="M66,42m-7,0a7,7 0,1 1,14 0a7,7 0,1 1,-14 0" />
-    <!-- mountains -->
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M30,74L46,50L56,63L62,56L78,74Z" />
+    <path
+        android:fillColor="#FFFFD54F"
+        android:pathData="M44,48a10,10 0 1,0 20,0a10,10 0 1,0 -20,0" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M18,66c12,-6 24,-6 36,0s24,6 36,0v42H18z" />
 </vector>

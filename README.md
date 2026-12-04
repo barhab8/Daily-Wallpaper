@@ -15,6 +15,9 @@ Tiny Android app (Java, zero dependencies) that sets a new wallpaper every day a
 - Every picture must stay sharp at full screen: the visible crop may be enlarged at most 1.75x.
   Phones get the portrait-framed version where the source has one.
 - Apply to home screen, lock screen, or both. Tap the picture to see it without text.
+- **Quiet, photo-first look (1.4).** White on black over the photo, a small date line
+  ("Today · Bing"), the story in two lines (tap to read it all), and bottom sheets for the source
+  and settings. Built with plain framework views, vector icons and the system font.
 
 ## Get the APK
 

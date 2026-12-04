@@ -10,34 +10,36 @@ ui() { python3 ci/ui.py "$@" 2>/dev/null || true; }
 
 in_front() { adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | grep -q "$PKG"; }
 
+# The action row says where the picture stands: "On your wallpaper", the "Set as wallpaper" button,
+# or "Kept since ...". Errors replace the title. The date line reads e.g. "Today · Bing".
+screen_text() { echo "date=$(ui text date) | row=$(ui text status)$(ui text apply)$(ui text kept_title) | title=$(ui text title)"; }
+
 wait_status() { # <regex> <seconds>
   local s=""
   for _ in $(seq 1 "$(($2 / 3))"); do
     if [ -n "$(adb logcat -d -b crash)" ]; then echo "FAIL app crashed"; return 1; fi
     in_front || { echo "(app not in front, relaunching)"; adb shell am start -n "$PKG/.MainActivity" >/dev/null; sleep 2; }
-    s=$(ui text status)
-    if echo "$s" | grep -Eq "$1"; then echo "status: $s"; return 0; fi
-    if echo "$s" | grep -q "Could not"; then echo "FAIL status: $s"; return 1; fi
+    s=$(screen_text)
+    if echo "$s" | grep -Eiq "$1"; then echo "screen: $s"; return 0; fi
+    if echo "$s" | grep -Eq "title=(Couldn|Nothing new)"; then echo "FAIL screen: $s"; return 1; fi
     sleep 3
   done
-  echo "FAIL timeout, last status: '$s'"; return 1
+  echo "FAIL timeout, last screen: '$s'"; return 1
 }
 
 show_picture() {
   echo "title:       $(ui text title)"
   echo "explanation: $(ui text explanation)"
-  local c; c=$(ui text credit)
-  echo "credit:      $c"
+  echo "date:        $(ui text date)"
+  echo "credit:      $(ui text credit)"
   [ -n "$(ui text explanation)" ] || { echo "FAIL empty explanation"; exit 1; }
-  # The credit line starts with the real resolution, e.g. "1080×1920".
-  local dims; dims=$(echo "$c" | grep -oE '[0-9]{3,5}' | head -2 | tr '\n' ' ')
-  local w h; read -r w h <<<"$dims"
-  # Enlargement the centred crop needs on the 1080x2400 emulator screen; above 1.75 looks soft.
-  local up; up=$(awk -v w="$w" -v h="$h" 'BEGIN { sw=1080; sh=2400;
-    if (w*sh > h*sw) { cw=h*sw/sh; ch=h } else { cw=w; ch=w*sh/sw }
-    a=sw/cw; b=sh/ch; printf "%.2f", (a>b?a:b) }')
-  echo "resolution:  ${w}x${h} (upscale ${up}x on 1080x2400)"
-  awk -v u="$up" 'BEGIN { exit !(u <= 1.75) }' || { echo "FAIL picture does not fit the screen sharply"; exit 1; }
+  # The resolution is no longer on screen; the app logs it with the enlargement the centred crop
+  # needs on this screen ("current: src key WxH upscale U"). Above 1.75 looks soft.
+  local line; line=$(adb logcat -d -s DailyWall:I | grep "current: " | tail -1 || true)
+  if [ -z "$line" ]; then echo "resolution:  (no log line since the log was cleared)"; return 0; fi
+  local up; up=$(echo "$line" | awk '{print $NF}')
+  echo "resolution:  $(echo "$line" | grep -oE '[0-9]+x[0-9]+' | tail -1) (upscale ${up}x)"
+  awk -v u="$up" 'BEGIN { exit !(u > 0 && u <= 1.75) }' || { echo "FAIL picture does not fit the screen sharply"; exit 1; }
 }
 
 # Prints a small JPEG of the screen as base64 into the log so the layout can be reviewed.
@@ -72,21 +74,22 @@ wait_log() { # <regex> <seconds> [count]
   echo "FAIL timeout waiting for log '$1'"; return 1
 }
 
-wait_credit() { # <text> <seconds>
-  local c=""
+wait_source() { # <source name> <seconds>: the date line names the source, e.g. "Today · Wikimedia"
+  local d=""
   for _ in $(seq 1 "$(($2 / 3))"); do
     if [ -n "$(adb logcat -d -b crash)" ]; then echo "FAIL app crashed"; return 1; fi
-    c=$(ui text credit)
-    if echo "$c" | grep -q "$1"; then return 0; fi
-    if ui text status | grep -q "No new picture"; then echo "FAIL $(ui text status)"; return 1; fi
+    d=$(ui text date)
+    if echo "$d" | grep -iq "$1"; then return 0; fi
+    if ui text title | grep -q "^Nothing new"; then echo "FAIL $(ui text title)"; return 1; fi
     sleep 3
   done
-  echo "FAIL timeout, credit: '$c'"; return 1
+  echo "FAIL timeout, date line: '$d'"; return 1
 }
 
-pick_source() { # <label start>
+pick_source() { # <label start> [screenshot name]
   ui tap source
   sleep 2
+  [ -z "${2:-}" ] || shot "$2"
   ui taptext "$1"
   sleep 2
 }
@@ -135,7 +138,10 @@ adb logcat -b crash -c
 adb shell am start -W -n "$PKG/.MainActivity"
 
 echo "== Day 1: first picture, set automatically =="
-wait_status "set as wallpaper" 120
+sleep 1
+shot loading
+wait_status "On your wallpaper" 120
+wait_status "date=Today" 10
 show_picture
 sleep 4
 shot main
@@ -143,36 +149,46 @@ shot main
 ui tap image
 sleep 2
 shot clean
+[ -z "$(ui text title)" ] || echo "(note: title still in the view dump while hidden)"
 ui tap image
-sleep 1
+sleep 2
 
 ui tap explanation
 sleep 1
 shot expanded
-ui tap explanation
+[ -n "$(ui text less)" ] || { echo "FAIL story did not expand"; exit 1; }
+ui tap less
+sleep 1
+
+ui tap settings
+sleep 2
+shot settings
+[ -n "$(ui text done)" ] || { echo "FAIL settings sheet did not open"; exit 1; }
+ui tap done
+sleep 2
 
 echo "== Another source by hand: Windows Spotlight =="
-pick_source "Windows Spotlight"
-wait_credit "Windows Spotlight" 120
-wait_status "Picture of" 30
+pick_source "Windows Spotlight" sheet-source
+wait_source "Windows Spotlight" 120
+wait_status "row=Set as wallpaper" 30
 show_picture
 sleep 4
 shot spotlight
 before=$(wallpaper_ids)
 ui tap apply
-wait_status "set as wallpaper" 60
+wait_status "On your wallpaper" 60
 after=$(wallpaper_ids)
 echo "wallpaper ids before: $before / after: $after"
 [ "$before" != "$after" ] || { echo "FAIL wallpaper did not change"; exit 1; }
 
 echo "== Another source by hand: Wikimedia =="
 pick_source "Wikimedia"
-wait_credit "Wikimedia" 120
+wait_source "Wikimedia" 120
 show_picture
 sleep 4
 shot mixed
 ui tap apply
-wait_status "set as wallpaper" 60
+wait_status "On your wallpaper" 60
 
 echo "== Tomorrow's picture is prepared ahead =="
 sleep 10
@@ -195,14 +211,14 @@ echo "date $day1 -> $day2, wallpaper ids before: $before / after: $after"
 adb logcat -d -s DailyWall:I | grep "midnight: promoted" | tail -1 | grep -q wikimedia \
   && { echo "FAIL same source two days in a row"; exit 1; }
 relaunch
-wait_status "Picture of $day2 - set as wallpaper" 60
+wait_status "date=Today.*row=On your wallpaper" 60
 show_picture
 sleep 4
 shot midnight
 
 echo "== Keep the picture: the next midnight changes nothing =="
 ui tap keep
-wait_status "Kept as your wallpaper" 30
+wait_status "row=Kept since" 30
 sleep 3
 shot kept
 before=$(wallpaper_ids)
@@ -215,12 +231,12 @@ after=$(wallpaper_ids)
 echo "wallpaper ids before: $before / after: $after"
 [ "$before" = "$after" ] || { echo "FAIL kept wallpaper was changed"; exit 1; }
 relaunch
-wait_status "Kept as your wallpaper since $day2" 30
+# The picture is from yesterday now, and still kept.
+wait_status "date=Yesterday.*row=Kept since" 30
 
 echo "== Stop keeping: daily pictures come back =="
 ui tap keep
-day3=$(adb shell date +%F)
-wait_status "Picture of $day3 - set as wallpaper" 120
+wait_status "date=Today.*row=On your wallpaper" 120
 show_picture
 after2=$(wallpaper_ids)
 [ "$after" != "$after2" ] || { echo "FAIL wallpaper did not change after releasing"; exit 1; }

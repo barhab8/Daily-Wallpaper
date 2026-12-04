@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Defaults are for small phones (360x640dp); larger screens override below. -->
+    <dimen name="panel_side">20dp</dimen>
+    <dimen name="panel_width">-1px</dimen>
+    <dimen name="title_size">20sp</dimen>
+    <dimen name="scrim_height">360dp</dimen>
+    <integer name="title_lines">2</integer>
+</resources>

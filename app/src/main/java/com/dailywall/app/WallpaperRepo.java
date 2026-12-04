@@ -57,7 +57,7 @@ final class WallpaperRepo {
     /** How many recent pictures are remembered so none is shown twice. */
     private static final int HISTORY = 60;
 
-    private static final String UA = "DailyWall/1.3 (Android wallpaper app)";
+    private static final String UA = "DailyWall/1.4 (Android wallpaper app)";
     private static final String BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
     private static final String TAG = "DailyWall";
 
@@ -290,7 +290,8 @@ final class WallpaperRepo {
         SharedPreferences.Editor e = p.edit();
         save(e, "cur_", pic);
         e.putString("cur_date", today()).putString("history", String.join("\n", keep)).commit();
-        Log.i(TAG, "current: " + pic.source + " " + pic.key);
+        Log.i(TAG, String.format(Locale.US, "current: %s %s %dx%d upscale %.2f",
+                pic.source, pic.key, pic.width, pic.height, pic.upscale));
     }
 
     private static Set<String> history(SharedPreferences p) {
@@ -337,7 +338,8 @@ final class WallpaperRepo {
             Files.copy(imageFile(c).toPath(), pinnedFile(c).toPath(), StandardCopyOption.REPLACE_EXISTING);
             SharedPreferences.Editor e = prefs(c).edit();
             save(e, "pin_", current(c));
-            e.putBoolean("pinned", true).putString("pin_since", today()).commit();
+            e.putBoolean("pinned", true).putString("pin_since", today())
+                    .putString("pin_date", prefs(c).getString("cur_date", today())).commit();
             if (!alreadySet) setWallpaper(c, pinnedFile(c), current(c).key);
             Log.i(TAG, "pinned " + current(c).key);
         }

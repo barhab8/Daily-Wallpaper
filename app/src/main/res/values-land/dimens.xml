@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="panel_width">560dp</dimen>
+    <integer name="title_lines">1</integer>
+</resources>
