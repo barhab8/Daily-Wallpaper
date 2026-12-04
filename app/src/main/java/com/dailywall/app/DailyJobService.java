@@ -25,11 +25,16 @@ public class DailyJobService extends JobService {
             return;
         }
         if (js.getPendingJob(JOB_ID) != null) return;
-        js.schedule(new JobInfo.Builder(JOB_ID, new ComponentName(c, DailyJobService.class))
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setPeriodic(TimeUnit.HOURS.toMillis(6))
-                .setPersisted(true)
-                .build());
+        try {
+            js.schedule(new JobInfo.Builder(JOB_ID, new ComponentName(c, DailyJobService.class))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setPeriodic(TimeUnit.HOURS.toMillis(6))
+                    .setPersisted(true)
+                    .build());
+        } catch (RuntimeException e) {
+            // Never let a scheduler problem crash the app; the manual button still works.
+            Log.w("DailyWall", "could not schedule daily job", e);
+        }
     }
 
     @Override
