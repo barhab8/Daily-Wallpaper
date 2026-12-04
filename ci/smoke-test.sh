@@ -27,6 +27,15 @@ show_picture() {
 
 wallpaper_ids() { adb shell dumpsys wallpaper | grep -o 'mWallpaperId=[0-9]*' | sort | tr '\n' ' '; }
 
+diag() {
+  echo "== diagnostics =="
+  adb shell uiautomator dump /sdcard/ui.xml || true
+  adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*" resource-id="[^"]*"' | head -30 || true
+  adb logcat -d | grep -E "DailyWall|AndroidRuntime|FATAL" | tail -60 || true
+  adb logcat -d -s System.err:W | tail -30 || true
+}
+trap 'diag' ERR
+
 adb install -r "$APK"
 adb logcat -c
 adb shell am start -W -n "$PKG/.MainActivity"

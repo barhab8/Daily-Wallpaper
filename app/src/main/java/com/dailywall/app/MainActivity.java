@@ -7,6 +7,7 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.method.ScrollingMovementMethod;
+import android.util.Log;
 import android.view.View;
 import android.widget.Button;
 import android.widget.ImageView;
@@ -121,6 +122,7 @@ public class MainActivity extends Activity {
             try {
                 WallpaperRepo.refresh(this);
             } catch (Exception e) {
+                Log.w("DailyWall", "load failed", e);
                 error = getString(R.string.error_load);
             }
             String err = error;
@@ -167,6 +169,7 @@ public class MainActivity extends Activity {
                 msg = R.string.applied;
                 runOnUiThread(this::showCached);
             } catch (Exception e) {
+                Log.w("DailyWall", "apply failed", e);
                 msg = R.string.error_apply;
             }
             int m = msg;

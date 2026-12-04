@@ -6,6 +6,7 @@ import android.app.job.JobScheduler;
 import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
+import android.util.Log;
 
 import java.util.concurrent.TimeUnit;
 
@@ -42,6 +43,7 @@ public class DailyJobService extends JobService {
                     WallpaperRepo.apply(this);
                 }
             } catch (Exception e) {
+                Log.w("DailyWall", "daily job failed", e);
                 retry = true;
             }
             jobFinished(params, retry);
