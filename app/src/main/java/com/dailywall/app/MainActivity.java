@@ -21,7 +21,8 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
 
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    // Shared across activity instances so a screen recreation never interrupts a download.
+    private static final ExecutorService worker = Executors.newSingleThreadExecutor();
 
     private ImageView image;
     private ProgressBar progress;
@@ -94,12 +95,6 @@ public class MainActivity extends Activity {
 
         updateButtons();
         load();
-    }
-
-    @Override
-    protected void onDestroy() {
-        worker.shutdownNow();
-        super.onDestroy();
     }
 
     private void updateButtons() {

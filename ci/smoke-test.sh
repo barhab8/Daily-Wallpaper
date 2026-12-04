@@ -29,7 +29,8 @@ show_picture() {
   [ -n "$(ui text explanation)" ] || { echo "FAIL empty explanation"; exit 1; }
 }
 
-wallpaper_ids() { adb shell dumpsys wallpaper | grep -o 'mWallpaperId=[0-9]*' | sort | tr '\n' ' '; }
+# Checksums of the wallpaper files the system stores (needs adb root, available on google_apis images).
+wallpaper_ids() { adb shell 'md5sum /data/system/users/0/wallpaper* 2>/dev/null' | awk '{print $1}' | tr '\n' ' ' || true; }
 
 diag() {
   echo "== diagnostics =="
@@ -48,6 +49,10 @@ trap 'diag' ERR
 sleep 20
 adb shell input keyevent KEYCODE_HOME
 sleep 3
+
+adb root >/dev/null 2>&1 || true
+adb wait-for-device
+sleep 2
 
 adb install -r "$APK"
 adb logcat -c
