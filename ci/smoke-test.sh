@@ -12,6 +12,7 @@ in_front() { adb shell dumpsys activity activities | grep -E "mResumedActivity|t
 wait_status() { # <regex> <seconds>
   local s=""
   for _ in $(seq 1 "$(($2 / 3))"); do
+    if [ -n "$(adb logcat -d -b crash)" ]; then echo "FAIL app crashed"; return 1; fi
     in_front || { echo "(app not in front, relaunching)"; adb shell am start -n "$PKG/.MainActivity" >/dev/null; sleep 2; }
     s=$(ui text status)
     if echo "$s" | grep -Eq "$1"; then echo "status: $s"; return 0; fi
@@ -35,7 +36,10 @@ diag() {
   adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" || true
   adb shell uiautomator dump /sdcard/ui.xml || true
   adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*" resource-id="[^"]*"' | head -30 || true
-  adb logcat -d | grep -E "DailyWall|AndroidRuntime|FATAL" | tail -60 || true
+  echo "-- crash buffer --"
+  adb logcat -d -b crash | head -80 || true
+  echo "-- app log --"
+  adb logcat -d | grep -E "DailyWall" | tail -40 || true
   adb logcat -d -s System.err:W | tail -30 || true
 }
 trap 'diag' ERR
@@ -47,6 +51,7 @@ sleep 3
 
 adb install -r "$APK"
 adb logcat -c
+adb logcat -b crash -c
 adb shell am start -W -n "$PKG/.MainActivity"
 
 echo "== Nature source (Bing) =="
@@ -72,7 +77,8 @@ adb shell cmd jobscheduler run -f "$PKG" 1
 sleep 20
 
 adb exec-out screencap -p > screenshot.png || true
-if adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: Process: $PKG"; then
+if [ -n "$(adb logcat -d -b crash)" ]; then
+  adb logcat -d -b crash | head -60
   echo "FAIL app crashed"; exit 1
 fi
 adb shell pidof "$PKG" >/dev/null && echo "app still running"
