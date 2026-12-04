@@ -13,6 +13,7 @@ import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -140,7 +141,9 @@ public class MainActivity extends Activity {
         credit.setText(c);
         credit.setVisibility(c.isEmpty() ? View.GONE : View.VISIBLE);
         link.setVisibility(p.getString("link", "").isEmpty() ? View.GONE : View.VISIBLE);
-        status.setText(WallpaperRepo.isCurrent(this) ? getString(R.string.status_today, p.getString("date", "")) : "");
+        String date = p.getString("date", "");
+        status.setText(WallpaperRepo.isApplied(this) ? getString(R.string.status_applied, date)
+                : WallpaperRepo.isCurrent(this) ? getString(R.string.status_today, date) : "");
 
         if (!WallpaperRepo.imageFile(this).exists()) return;
         int side = Math.max(getResources().getDisplayMetrics().widthPixels,
@@ -162,6 +165,7 @@ public class MainActivity extends Activity {
                 WallpaperRepo.refresh(this);
                 WallpaperRepo.apply(this);
                 msg = R.string.applied;
+                runOnUiThread(this::showCached);
             } catch (Exception e) {
                 msg = R.string.error_apply;
             }
@@ -169,7 +173,8 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 progress.setVisibility(View.GONE);
-                status.setText(m);
+                if (m != R.string.applied) status.setText(m);
+                Toast.makeText(getApplicationContext(), m, Toast.LENGTH_SHORT).show();
             });
         });
     }

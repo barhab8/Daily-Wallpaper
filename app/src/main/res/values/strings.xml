@@ -15,6 +15,7 @@
     <string name="applying">Setting wallpaper…</string>
     <string name="applied">Wallpaper set</string>
     <string name="status_today">Picture of %1$s</string>
+    <string name="status_applied">Picture of %1$s - set as wallpaper</string>
     <string name="error_load">Could not load today\'s picture. Tap here to retry.</string>
     <string name="error_apply">Could not set the wallpaper. Check your connection and try again.</string>
 </resources>

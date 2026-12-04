@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Installs the release APK on an emulator and checks the real flow end to end:
+# load today's picture, show its explanation, set it as wallpaper, switch source, run the daily job.
+set -euo pipefail
+
+PKG=com.dailywall.app
+APK=app/build/outputs/apk/release/app-release.apk
+ui() { python3 ci/ui.py "$@" 2>/dev/null || true; }
+
+wait_status() { # <regex> <seconds>
+  local s=""
+  for _ in $(seq 1 "$(($2 / 3))"); do
+    s=$(ui text status)
+    if echo "$s" | grep -Eq "$1"; then echo "status: $s"; return 0; fi
+    if echo "$s" | grep -q "Could not"; then echo "FAIL status: $s"; return 1; fi
+    sleep 3
+  done
+  echo "FAIL timeout, last status: '$s'"; return 1
+}
+
+show_picture() {
+  echo "title:       $(ui text title)"
+  echo "explanation: $(ui text explanation)"
+  echo "credit:      $(ui text credit)"
+  [ -n "$(ui text explanation)" ] || { echo "FAIL empty explanation"; exit 1; }
+}
+
+wallpaper_ids() { adb shell dumpsys wallpaper | grep -o 'mWallpaperId=[0-9]*' | sort | tr '\n' ' '; }
+
+adb install -r "$APK"
+adb logcat -c
+adb shell am start -W -n "$PKG/.MainActivity"
+
+echo "== Nature source (Bing) =="
+wait_status "Picture of" 90
+show_picture
+
+before=$(wallpaper_ids)
+ui tap apply
+wait_status "set as wallpaper" 60
+after=$(wallpaper_ids)
+echo "wallpaper ids before: $before / after: $after"
+[ "$before" != "$after" ] || { echo "FAIL wallpaper did not change"; exit 1; }
+
+echo "== Mixed source (Wikimedia) =="
+ui tap source
+sleep 2
+wait_status "Picture of" 90
+show_picture
+
+echo "== Daily job =="
+adb shell dumpsys jobscheduler | grep -A2 "$PKG" | head -5 || true
+adb shell cmd jobscheduler run -f "$PKG" 1
+sleep 20
+
+adb exec-out screencap -p > screenshot.png || true
+if adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime: Process: $PKG"; then
+  echo "FAIL app crashed"; exit 1
+fi
+adb shell pidof "$PKG" >/dev/null && echo "app still running"
+echo "SMOKE TEST PASSED"

@@ -58,6 +58,13 @@ final class WallpaperRepo {
                 && imageFile(c).exists();
     }
 
+    /** True if the picture currently shown was already set as wallpaper today. */
+    static boolean isApplied(Context c) {
+        SharedPreferences p = prefs(c);
+        return isCurrent(c) && today().equals(p.getString("applied", null))
+                && p.getString("fetched_source", "").equals(p.getString("applied_source", null));
+    }
+
     /** Downloads today's picture unless already cached. Returns true if a new picture was stored. */
     static boolean refresh(Context c) throws IOException, JSONException {
         if (isCurrent(c)) return false;
@@ -166,7 +173,9 @@ final class WallpaperRepo {
         } finally {
             bmp.recycle();
         }
-        prefs(c).edit().putString("applied", today()).apply();
+        SharedPreferences p = prefs(c);
+        p.edit().putString("applied", today())
+                .putString("applied_source", p.getString("fetched_source", "")).commit();
     }
 
     /** Decodes with power-of-two downsampling so the short side stays at least minSide pixels. */
