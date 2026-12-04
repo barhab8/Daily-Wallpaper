@@ -22,11 +22,18 @@ jobs:
         env:
           KEYSTORE: ${{ secrets.DAILYWALL_KEYSTORE }}
         run: |
-          if [ -z "$KEYSTORE" ]; then
+          # Spaces and line breaks picked up while pasting the secret are ignored.
+          clean=$(printf '%s' "$KEYSTORE" | tr -d ' \t\r\n')
+          if [ -z "$clean" ]; then
             echo "::error::Repository secret DAILYWALL_KEYSTORE is missing (see README, Signing)."
             exit 1
           fi
-          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/dailywall.p12"
+          expected=$(cat ci/signing-keystore-sha256.txt)
+          if ! printf '%s' "$clean" | base64 -d > "$RUNNER_TEMP/dailywall.p12" 2>/dev/null \
+              || [ "$(sha256sum "$RUNNER_TEMP/dailywall.p12" | cut -c1-64)" != "$expected" ]; then
+            echo "::error::DAILYWALL_KEYSTORE does not hold the Daily Wall key: it has ${#clean} characters, the key has 3432. Paste the long line again, all of it and nothing else."
+            exit 1
+          fi
           echo "DAILYWALL_KEYSTORE_FILE=$RUNNER_TEMP/dailywall.p12" >> "$GITHUB_ENV"
 
       - name: Build release APK
