@@ -257,7 +257,9 @@ final class WallpaperRepo {
             }
             int w = orig.optInt("width"), h = orig.optInt("height");
             String src = orig.optString("source");
-            String lower = src.toLowerCase(Locale.US);
+            // Wikimedia appends tracking parameters (?utm_source=...); judge the file name without them.
+            int q = src.indexOf('?');
+            String lower = (q >= 0 ? src.substring(0, q) : src).toLowerCase(Locale.US);
 
             // Photos only: JPEG files. SVG/PNG/TIFF are usually maps, diagrams or scans.
             if (!(lower.endsWith(".jpg") || lower.endsWith(".jpeg"))) {
