@@ -7,9 +7,12 @@ PKG=com.dailywall.app
 APK=app/build/outputs/apk/release/app-release.apk
 ui() { python3 ci/ui.py "$@" 2>/dev/null || true; }
 
+in_front() { adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | grep -q "$PKG"; }
+
 wait_status() { # <regex> <seconds>
   local s=""
   for _ in $(seq 1 "$(($2 / 3))"); do
+    in_front || { echo "(app not in front, relaunching)"; adb shell am start -n "$PKG/.MainActivity" >/dev/null; sleep 2; }
     s=$(ui text status)
     if echo "$s" | grep -Eq "$1"; then echo "status: $s"; return 0; fi
     if echo "$s" | grep -q "Could not"; then echo "FAIL status: $s"; return 1; fi
@@ -29,12 +32,18 @@ wallpaper_ids() { adb shell dumpsys wallpaper | grep -o 'mWallpaperId=[0-9]*' | 
 
 diag() {
   echo "== diagnostics =="
+  adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" || true
   adb shell uiautomator dump /sdcard/ui.xml || true
   adb shell cat /sdcard/ui.xml | grep -o 'text="[^"]*" resource-id="[^"]*"' | head -30 || true
   adb logcat -d | grep -E "DailyWall|AndroidRuntime|FATAL" | tail -60 || true
   adb logcat -d -s System.err:W | tail -30 || true
 }
 trap 'diag' ERR
+
+# Let the launcher finish its first-boot start-up so it does not cover the app.
+sleep 20
+adb shell input keyevent KEYCODE_HOME
+sleep 3
 
 adb install -r "$APK"
 adb logcat -c
