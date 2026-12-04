@@ -12,7 +12,8 @@ def adb(*args):
 
 
 def main():
-    cmd, view = sys.argv[1], f"{PKG}:id/{sys.argv[2]}"
+    arg = sys.argv[2]
+    cmd, view = sys.argv[1], arg if ":" in arg else f"{PKG}:id/{arg}"
     if adb("uiautomator", "dump", "/sdcard/ui.xml").returncode != 0:
         sys.exit(2)
     root = ET.fromstring(adb("cat", "/sdcard/ui.xml").stdout)

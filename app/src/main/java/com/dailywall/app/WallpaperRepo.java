@@ -7,7 +7,9 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Rect;
 import android.util.DisplayMetrics;
+import android.util.Log;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -26,7 +28,7 @@ import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
 
-/** Fetches the picture of the day, caches it, and applies it as wallpaper. All methods block. */
+/** Fetches the picture of the day (4K only), caches it, and applies it as wallpaper. All methods block. */
 final class WallpaperRepo {
 
     static final String SRC_NATURE = "bing";      // Bing image of the day: mostly nature and landscapes
@@ -34,9 +36,19 @@ final class WallpaperRepo {
 
     static final int TARGET_BOTH = 0, TARGET_HOME = 1, TARGET_LOCK = 2;
 
-    private static final String UA = "DailyWall/1.0 (Android wallpaper app)";
+    /** 4K means at least 3840 pixels on the long side (3840 x 2160 for a landscape picture). */
+    static final int MIN_4K = 3840;
+
+    private static final String UA = "DailyWall/1.1 (Android wallpaper app)";
+    private static final String TAG = "DailyWall";
 
     private WallpaperRepo() {}
+
+    /** Metadata of a downloaded picture. */
+    private static final class Pic {
+        String title = "", explanation = "", credit = "", link = "";
+        int width, height;
+    }
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("dailywall", Context.MODE_PRIVATE);
@@ -50,11 +62,12 @@ final class WallpaperRepo {
         return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
     }
 
-    /** True if the cached picture is today's picture from the selected source. */
+    /** True if the cached picture is today's 4K picture from the selected source. */
     static boolean isCurrent(Context c) {
         SharedPreferences p = prefs(c);
         return today().equals(p.getString("date", null))
                 && p.getString("source", SRC_NATURE).equals(p.getString("fetched_source", null))
+                && Math.max(p.getInt("width", 0), p.getInt("height", 0)) >= MIN_4K
                 && imageFile(c).exists();
     }
 
@@ -70,79 +83,117 @@ final class WallpaperRepo {
         if (isCurrent(c)) return false;
         SharedPreferences p = prefs(c);
         String src = p.getString("source", SRC_NATURE);
-        String[] info = SRC_MIXED.equals(src) ? fetchWikimedia() : fetchBing();
-
         File tmp = new File(c.getFilesDir(), "download.tmp");
-        download(info[4], tmp);
+        Pic pic = SRC_MIXED.equals(src) ? fetchWikimedia(tmp) : fetchBing(tmp);
         if (!tmp.renameTo(imageFile(c))) throw new IOException("Could not save picture");
 
         p.edit()
                 .putString("date", today())
                 .putString("fetched_source", src)
-                .putString("title", info[0])
-                .putString("explanation", info[1])
-                .putString("credit", info[2])
-                .putString("link", info[3])
+                .putString("title", pic.title)
+                .putString("explanation", pic.explanation)
+                .putString("credit", pic.credit)
+                .putString("link", pic.link)
+                .putInt("width", pic.width)
+                .putInt("height", pic.height)
                 .commit();
         return true;
     }
 
-    /** Returns {title, explanation, credit, link, imageUrl}. */
-    private static String[] fetchBing() throws IOException, JSONException {
-        JSONObject img = new JSONObject(get("https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=en-US"))
-                .getJSONArray("images").getJSONObject(0);
-        // "copyright" looks like: "Lake Louise, Banff National Park, Canada (© Photographer/Agency)"
-        String copyright = img.optString("copyright");
-        int i = copyright.lastIndexOf(" (©");
-        String explanation = i > 0 ? copyright.substring(0, i) : copyright;
-        String credit = i > 0 ? copyright.substring(i + 2, copyright.length() - 1) : "";
-        String title = img.optString("title");
-        if (title.isEmpty()) title = explanation;
-        String link = img.optString("copyrightlink");
-        if (!link.startsWith("http")) link = "";
-        String url = "https://www.bing.com" + img.getString("urlbase") + "_UHD.jpg";
-        return new String[]{title, explanation, credit, link, url};
+    /** Bing image of the day. Walks back up to 7 days until it finds a 4K picture. */
+    private static Pic fetchBing(File dest) throws IOException, JSONException {
+        JSONArray images = new JSONObject(get("https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=en-US"))
+                .getJSONArray("images");
+        for (int i = 0; i < images.length(); i++) {
+            JSONObject img = images.getJSONObject(i);
+            // "copyright" looks like: "Lake Louise, Banff National Park, Canada (© Photographer/Agency)"
+            String copyright = img.optString("copyright");
+            int cut = copyright.lastIndexOf(" (©");
+            Pic pic = new Pic();
+            pic.explanation = cut > 0 ? copyright.substring(0, cut) : copyright;
+            pic.credit = cut > 0 ? copyright.substring(cut + 2, copyright.length() - 1) : "";
+            pic.title = img.optString("title");
+            if (pic.title.isEmpty()) pic.title = pic.explanation;
+            pic.link = img.optString("copyrightlink");
+            if (!pic.link.startsWith("http")) pic.link = "";
+            String url = "https://www.bing.com" + img.getString("urlbase") + "_UHD.jpg";
+            if (downloadIf4K(url, dest, pic)) return pic;
+        }
+        throw new IOException("No 4K picture in the last week of Bing images");
     }
 
-    /** Returns {title, explanation, credit, link, imageUrl}. Walks back a few days if today is not published yet. */
-    private static String[] fetchWikimedia() throws IOException, JSONException {
+    /** Wikimedia Commons picture of the day. Walks back up to 10 days until it finds a 4K picture. */
+    private static Pic fetchWikimedia(File dest) throws IOException, JSONException {
         Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
-        for (int back = 0; back < 3; back++) {
+        for (int back = 0; back < 10; back++) {
             String path = String.format(Locale.US, "%04d/%02d/%02d",
                     cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH));
             cal.add(Calendar.DAY_OF_MONTH, -1);
-            JSONObject im = new JSONObject(get("https://en.wikipedia.org/api/rest_v1/feed/featured/" + path))
-                    .optJSONObject("image");
+            JSONObject im;
+            try {
+                im = new JSONObject(get("https://en.wikipedia.org/api/rest_v1/feed/featured/" + path))
+                        .optJSONObject("image");
+            } catch (IOException e) {
+                Log.w(TAG, "feed " + path + " failed", e);
+                continue;
+            }
             if (im == null) continue;
 
-            String fileTitle = im.optString("title");
-            String title = fileTitle.replaceFirst("^File:", "").replaceFirst("\\.[A-Za-z0-9]+$", "").replace('_', ' ');
-            JSONObject desc = im.optJSONObject("description");
-            String explanation = desc != null ? desc.optString("text") : "";
-            JSONObject artist = im.optJSONObject("artist");
-            String credit = artist != null ? artist.optString("text") : "";
-            JSONObject license = im.optJSONObject("license");
-            if (license != null && !license.optString("type").isEmpty()) credit += " | " + license.optString("type");
-            String link = im.optString("file_page", "https://commons.wikimedia.org/wiki/" + fileTitle.replace(' ', '_'));
-
-            String url = null;
             JSONObject orig = im.optJSONObject("image");
-            if (orig != null) {
-                String s = orig.optString("source");
-                String lower = s.toLowerCase(Locale.US);
-                int w = orig.optInt("width");
-                boolean bitmap = lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png");
-                if (bitmap && w > 0 && w <= 4096) url = s;
-            }
             JSONObject thumb = im.optJSONObject("thumbnail");
-            if (url == null && thumb != null) {
-                // Huge originals, SVGs and videos: ask Wikimedia for a 1920px rendering instead.
-                url = thumb.getString("source").replaceFirst("/\\d+px-", "/1920px-");
+            if (orig == null) continue;
+            int w = orig.optInt("width"), h = orig.optInt("height");
+            if (Math.max(w, h) < MIN_4K) continue; // smaller than 4K: skip this day
+
+            String src = orig.optString("source");
+            String lower = src.toLowerCase(Locale.US);
+            if (lower.matches(".*\\.(webm|ogv|ogg|mpg|mpeg|mp4)$")) continue; // videos
+
+            String url;
+            boolean jpg = lower.endsWith(".jpg") || lower.endsWith(".jpeg");
+            boolean png = lower.endsWith(".png");
+            if ((jpg && Math.max(w, h) <= 8192) || (png && Math.max(w, h) <= 4096)) {
+                url = src; // original file is a reasonable size
+            } else if (w >= MIN_4K && thumb != null) {
+                // Huge originals, SVG, TIFF: ask Wikimedia for a 3840 px wide rendering.
+                url = thumb.optString("source").replaceFirst("/\\d+px-", "/" + MIN_4K + "px-");
+            } else {
+                continue;
             }
-            if (url == null) continue;
-            return new String[]{title, explanation, credit.trim(), link, url};
+
+            Pic pic = new Pic();
+            String fileTitle = im.optString("title");
+            pic.title = fileTitle.replaceFirst("^File:", "").replaceFirst("\\.[A-Za-z0-9]+$", "").replace('_', ' ');
+            JSONObject desc = im.optJSONObject("description");
+            pic.explanation = desc != null ? desc.optString("text") : "";
+            JSONObject artist = im.optJSONObject("artist");
+            pic.credit = artist != null ? artist.optString("text").trim() : "";
+            JSONObject license = im.optJSONObject("license");
+            if (license != null && !license.optString("type").isEmpty()) {
+                pic.credit = (pic.credit.isEmpty() ? "" : pic.credit + " | ") + license.optString("type");
+            }
+            pic.link = im.optString("file_page", "https://commons.wikimedia.org/wiki/" + fileTitle.replace(' ', '_'));
+            if (downloadIf4K(url, dest, pic)) return pic;
         }
-        throw new IOException("No picture of the day found");
+        throw new IOException("No 4K picture in the last 10 Wikimedia pictures of the day");
+    }
+
+    /** Downloads url to dest and keeps it only if the real image is at least 4K. */
+    private static boolean downloadIf4K(String url, File dest, Pic pic) {
+        try {
+            download(url, dest);
+        } catch (IOException e) {
+            Log.w(TAG, "download failed: " + url, e);
+            return false;
+        }
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(dest.getPath(), o);
+        pic.width = o.outWidth;
+        pic.height = o.outHeight;
+        if (Math.max(o.outWidth, o.outHeight) >= MIN_4K) return true;
+        Log.i(TAG, "skipping non-4K picture " + o.outWidth + "x" + o.outHeight + ": " + url);
+        return false;
     }
 
     /** Sets the cached picture as wallpaper, centred and cropped to the screen. */
@@ -164,7 +215,8 @@ final class WallpaperRepo {
             crop = new Rect(0, (bh - h) / 2, bw, (bh + h) / 2);
         }
 
-        int target = prefs(c).getInt("target", TARGET_BOTH);
+        SharedPreferences p = prefs(c);
+        int target = p.getInt("target", TARGET_BOTH);
         int flags = target == TARGET_HOME ? WallpaperManager.FLAG_SYSTEM
                 : target == TARGET_LOCK ? WallpaperManager.FLAG_LOCK
                 : WallpaperManager.FLAG_SYSTEM | WallpaperManager.FLAG_LOCK;
@@ -173,7 +225,6 @@ final class WallpaperRepo {
         } finally {
             bmp.recycle();
         }
-        SharedPreferences p = prefs(c);
         p.edit().putString("applied", today())
                 .putString("applied_source", p.getString("fetched_source", "")).commit();
     }

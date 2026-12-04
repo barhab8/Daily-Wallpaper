@@ -25,8 +25,33 @@ wait_status() { # <regex> <seconds>
 show_picture() {
   echo "title:       $(ui text title)"
   echo "explanation: $(ui text explanation)"
-  echo "credit:      $(ui text credit)"
+  local c; c=$(ui text credit)
+  echo "credit:      $c"
   [ -n "$(ui text explanation)" ] || { echo "FAIL empty explanation"; exit 1; }
+  # The credit line starts with the real resolution, e.g. "4K 3840×2160".
+  local dims; dims=$(echo "$c" | grep -oE '[0-9]{3,5}' | head -2 | tr '\n' ' ')
+  local w h; read -r w h <<<"$dims"
+  local long=$(( w > h ? w : h ))
+  echo "resolution:  ${w}x${h}"
+  [ "$long" -ge 3840 ] || { echo "FAIL picture is not 4K"; exit 1; }
+}
+
+# Prints a small JPEG of the screen as base64 into the log so the layout can be reviewed.
+shot() {
+  adb exec-out screencap -p > "shot-$1.png" || return 0
+  python3 - "$1" <<'PY' || true
+import base64, io, sys
+from PIL import Image
+name = sys.argv[1]
+im = Image.open(f"shot-{name}.png").convert("RGB")
+im.thumbnail((360, 800))
+buf = io.BytesIO()
+im.save(buf, "JPEG", quality=60)
+data = base64.b64encode(buf.getvalue()).decode()
+for i in range(0, len(data), 3000):
+    print(f"B64 {name} {data[i:i + 3000]}")
+print(f"B64END {name}")
+PY
 }
 
 # Checksums of the wallpaper files the system stores (needs adb root, available on google_apis images).
@@ -62,6 +87,19 @@ adb shell am start -W -n "$PKG/.MainActivity"
 echo "== Nature source (Bing) =="
 wait_status "Picture of" 90
 show_picture
+sleep 4
+shot main
+
+ui tap image
+sleep 2
+shot clean
+ui tap image
+sleep 1
+
+ui tap explanation
+sleep 1
+shot expanded
+ui tap explanation
 
 before=$(wallpaper_ids)
 ui tap apply
@@ -71,17 +109,23 @@ echo "wallpaper ids before: $before / after: $after"
 [ "$before" != "$after" ] || { echo "FAIL wallpaper did not change"; exit 1; }
 
 echo "== Mixed source (Wikimedia) =="
-ui tap source
+ui tap settings
 sleep 2
-wait_status "Picture of" 90
+shot settings
+ui tap src_mixed
+sleep 1
+ui tap android:id/button1
+sleep 2
+wait_status "Picture of" 120
 show_picture
+sleep 4
+shot mixed
 
 echo "== Daily job =="
 adb shell dumpsys jobscheduler | grep -A2 "$PKG" | head -5 || true
 adb shell cmd jobscheduler run -f "$PKG" 1
 sleep 20
 
-adb exec-out screencap -p > screenshot.png || true
 if [ -n "$(adb logcat -d -b crash)" ]; then
   adb logcat -d -b crash | head -60
   echo "FAIL app crashed"; exit 1

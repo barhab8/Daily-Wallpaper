@@ -1,6 +1,7 @@
 package com.dailywall.app;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
@@ -9,13 +10,14 @@ import android.os.Bundle;
 import android.text.method.ScrollingMovementMethod;
 import android.util.Log;
 import android.view.View;
-import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.ProgressBar;
+import android.widget.RadioGroup;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -26,8 +28,9 @@ public class MainActivity extends Activity {
 
     private ImageView image;
     private ProgressBar progress;
-    private TextView title, explanation, credit, link, status;
-    private Button sourceBtn, targetBtn;
+    private TextView title, explanation, credit, status;
+    private View topBar, panel, link;
+    private boolean expanded;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -42,44 +45,35 @@ public class MainActivity extends Activity {
         title = findViewById(R.id.title);
         explanation = findViewById(R.id.explanation);
         credit = findViewById(R.id.credit);
-        link = findViewById(R.id.link);
         status = findViewById(R.id.status);
-        sourceBtn = findViewById(R.id.source);
-        targetBtn = findViewById(R.id.target);
-        Switch daily = findViewById(R.id.daily);
-        View panel = findViewById(R.id.panel);
+        link = findViewById(R.id.link);
+        topBar = findViewById(R.id.top_bar);
+        panel = findViewById(R.id.panel);
 
-        explanation.setMovementMethod(new ScrollingMovementMethod());
-
-        // Keep the text panel above the navigation bar (edge-to-edge layout).
-        int pad = panel.getPaddingBottom();
-        panel.setOnApplyWindowInsetsListener((v, insets) -> {
-            v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), v.getPaddingRight(),
-                    pad + insets.getSystemWindowInsetBottom());
+        // Edge-to-edge: keep the top bar below the status bar and the panel above the navigation bar.
+        int topPad = topBar.getPaddingTop(), bottomPad = panel.getPaddingBottom();
+        findViewById(R.id.root).setOnApplyWindowInsetsListener((v, insets) -> {
+            topBar.setPadding(topBar.getPaddingLeft(), topPad + insets.getSystemWindowInsetTop(),
+                    topBar.getPaddingRight(), topBar.getPaddingBottom());
+            panel.setPadding(panel.getPaddingLeft(), panel.getPaddingTop(), panel.getPaddingRight(),
+                    bottomPad + insets.getSystemWindowInsetBottom());
             return insets;
         });
 
         SharedPreferences p = WallpaperRepo.prefs(this);
+        DailyJobService.schedule(this, p.getBoolean("auto", true));
 
-        daily.setChecked(p.getBoolean("auto", true));
-        DailyJobService.schedule(this, daily.isChecked());
-        daily.setOnCheckedChangeListener((b, on) -> {
-            p.edit().putBoolean("auto", on).apply();
-            DailyJobService.schedule(this, on);
+        // Tap the picture to see it clean, tap again to bring the text back.
+        image.setOnClickListener(v -> {
+            int vis = panel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE;
+            panel.setVisibility(vis);
+            topBar.setVisibility(vis);
         });
 
-        sourceBtn.setOnClickListener(v -> {
-            boolean nature = WallpaperRepo.SRC_NATURE.equals(p.getString("source", WallpaperRepo.SRC_NATURE));
-            p.edit().putString("source", nature ? WallpaperRepo.SRC_MIXED : WallpaperRepo.SRC_NATURE).apply();
-            updateButtons();
-            load();
-        });
+        // Tap the explanation to read all of it.
+        explanation.setOnClickListener(v -> setExpanded(!expanded));
 
-        targetBtn.setOnClickListener(v -> {
-            p.edit().putInt("target", (p.getInt("target", WallpaperRepo.TARGET_BOTH) + 1) % 3).apply();
-            updateButtons();
-        });
-
+        findViewById(R.id.settings).setOnClickListener(v -> showSettings());
         findViewById(R.id.apply).setOnClickListener(v -> applyNow());
         status.setOnClickListener(v -> load());
         link.setOnClickListener(v -> {
@@ -93,17 +87,58 @@ public class MainActivity extends Activity {
             }
         });
 
-        updateButtons();
+        if (!p.getBoolean("hint_shown", false)) {
+            Toast.makeText(this, R.string.hint_tap, Toast.LENGTH_LONG).show();
+            p.edit().putBoolean("hint_shown", true).apply();
+        }
         load();
     }
 
-    private void updateButtons() {
+    private void setExpanded(boolean on) {
+        expanded = on;
+        if (on) {
+            explanation.setEllipsize(null);
+            explanation.setMaxLines(12);
+            explanation.setMovementMethod(new ScrollingMovementMethod());
+        } else {
+            explanation.setMovementMethod(null);
+            explanation.setMaxLines(3);
+            explanation.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            explanation.scrollTo(0, 0);
+        }
+    }
+
+    private void showSettings() {
         SharedPreferences p = WallpaperRepo.prefs(this);
-        boolean nature = WallpaperRepo.SRC_NATURE.equals(p.getString("source", WallpaperRepo.SRC_NATURE));
-        sourceBtn.setText(nature ? R.string.source_nature : R.string.source_mixed);
+        View v = getLayoutInflater().inflate(R.layout.dialog_settings, null);
+
+        RadioGroup source = v.findViewById(R.id.source_group);
+        source.check(WallpaperRepo.SRC_MIXED.equals(p.getString("source", WallpaperRepo.SRC_NATURE))
+                ? R.id.src_mixed : R.id.src_nature);
+        source.setOnCheckedChangeListener((g, id) -> {
+            p.edit().putString("source", id == R.id.src_mixed ? WallpaperRepo.SRC_MIXED : WallpaperRepo.SRC_NATURE).apply();
+            load();
+        });
+
+        RadioGroup target = v.findViewById(R.id.target_group);
         int t = p.getInt("target", WallpaperRepo.TARGET_BOTH);
-        targetBtn.setText(t == WallpaperRepo.TARGET_HOME ? R.string.target_home
-                : t == WallpaperRepo.TARGET_LOCK ? R.string.target_lock : R.string.target_both);
+        target.check(t == WallpaperRepo.TARGET_HOME ? R.id.tgt_home : t == WallpaperRepo.TARGET_LOCK ? R.id.tgt_lock : R.id.tgt_both);
+        target.setOnCheckedChangeListener((g, id) -> p.edit().putInt("target",
+                id == R.id.tgt_home ? WallpaperRepo.TARGET_HOME
+                        : id == R.id.tgt_lock ? WallpaperRepo.TARGET_LOCK : WallpaperRepo.TARGET_BOTH).apply());
+
+        Switch daily = v.findViewById(R.id.daily);
+        daily.setChecked(p.getBoolean("auto", true));
+        daily.setOnCheckedChangeListener((b, on) -> {
+            p.edit().putBoolean("auto", on).apply();
+            DailyJobService.schedule(this, on);
+        });
+
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle(R.string.settings)
+                .setView(v)
+                .setPositiveButton(R.string.done, null)
+                .show();
     }
 
     /** Shows the cached picture right away, then fetches today's picture if needed. */
@@ -132,15 +167,24 @@ public class MainActivity extends Activity {
 
     private void showCached() {
         SharedPreferences p = WallpaperRepo.prefs(this);
-        title.setText(p.getString("title", getString(R.string.app_name)));
-        explanation.setText(p.getString("explanation", getString(R.string.intro)));
-        String c = p.getString("credit", "");
+        boolean current = WallpaperRepo.isCurrent(this);
+        title.setText(current ? p.getString("title", "") : getString(R.string.app_name));
+        explanation.setText(current ? p.getString("explanation", "") : getString(R.string.intro));
+        setExpanded(false);
+
+        String c = current ? p.getString("credit", "") : "";
+        int w = p.getInt("width", 0), h = p.getInt("height", 0);
+        if (current && w > 0) {
+            String res = String.format(Locale.US, "4K %d×%d", w, h);
+            c = c.isEmpty() ? res : res + "  ·  " + c;
+        }
         credit.setText(c);
         credit.setVisibility(c.isEmpty() ? View.GONE : View.VISIBLE);
-        link.setVisibility(p.getString("link", "").isEmpty() ? View.GONE : View.VISIBLE);
+        link.setVisibility(current && !p.getString("link", "").isEmpty() ? View.VISIBLE : View.GONE);
+
         String date = p.getString("date", "");
         status.setText(WallpaperRepo.isApplied(this) ? getString(R.string.status_applied, date)
-                : WallpaperRepo.isCurrent(this) ? getString(R.string.status_today, date) : "");
+                : current ? getString(R.string.status_today, date) : "");
 
         if (!WallpaperRepo.imageFile(this).exists()) return;
         int side = Math.max(getResources().getDisplayMetrics().widthPixels,

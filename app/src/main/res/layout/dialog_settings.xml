@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="24dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="24dp">
+
+        <TextView
+            style="@style/SettingsHeader"
+            android:text="@string/settings_source" />
+
+        <RadioGroup
+            android:id="@+id/source_group"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <RadioButton
+                android:id="@+id/src_nature"
+                style="@style/SettingsOption"
+                android:text="@string/source_nature" />
+
+            <RadioButton
+                android:id="@+id/src_mixed"
+                style="@style/SettingsOption"
+                android:text="@string/source_mixed" />
+        </RadioGroup>
+
+        <TextView
+            style="@style/SettingsHeader"
+            android:text="@string/settings_target" />
+
+        <RadioGroup
+            android:id="@+id/target_group"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <RadioButton
+                android:id="@+id/tgt_both"
+                style="@style/SettingsOption"
+                android:text="@string/target_both" />
+
+            <RadioButton
+                android:id="@+id/tgt_home"
+                style="@style/SettingsOption"
+                android:text="@string/target_home" />
+
+            <RadioButton
+                android:id="@+id/tgt_lock"
+                style="@style/SettingsOption"
+                android:text="@string/target_lock" />
+        </RadioGroup>
+
+        <Switch
+            android:id="@+id/daily"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:minHeight="48dp"
+            android:text="@string/daily"
+            android:textSize="15sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:paddingBottom="8dp"
+            android:text="@string/settings_4k_note"
+            android:textColor="?android:attr/textColorSecondary"
+            android:textSize="12sp" />
+    </LinearLayout>
+</ScrollView>
